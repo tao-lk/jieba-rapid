@@ -301,6 +301,10 @@ impl Trie {
         }
         if ch <= 0xFFFF {
             if let Some(fast) = &self.fast {
+                let n = unsafe { self.nodes.get_unchecked(node as usize) };
+                if (n.mask & mask_bit(ch)) == 0 {
+                    return None;
+                }
                 return fast.get(node, ch);
             }
         }
