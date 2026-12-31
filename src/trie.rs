@@ -35,6 +35,71 @@ struct Edge {
     child: u32,
 }
 
+struct FastTransitions {
+    table: Vec<u64>,
+    mask: usize,
+}
+
+impl FastTransitions {
+    #[inline]
+    fn slot_of(key: u64, mask: usize) -> usize {
+        let h = key.wrapping_mul(0x517c_c1b7_2722_0a95);
+        ((h >> 32) as usize) & mask
+    }
+
+    fn build(nodes: &[Node], edges: &[Edge]) -> Option<Self> {
+        let n = nodes.len();
+        if n == 0 || n >= (1usize << 20) - 1 {
+            return None;
+        }
+        let mut low_edges = 0usize;
+        for node in nodes.iter().skip(1) {
+            low_edges += node.edge_count as usize;
+        }
+        let cap = (low_edges.saturating_mul(2)).next_power_of_two().max(64);
+        let mask = cap - 1;
+        let mut table = vec![0u64; cap];
+        for node_idx in 1..n {
+            let node = &nodes[node_idx];
+            let count = node.edge_count as usize;
+            if count == 0 {
+                continue;
+            }
+            let start = node.first_edge as usize;
+            for e in &edges[start..start + count] {
+                if e.ch > 0xFFFF {
+                    continue;
+                }
+                let key = ((node_idx as u64) << 16) | e.ch as u64;
+                let entry = ((key + 1) << 20) | (e.child as u64 + 1);
+                let mut idx = Self::slot_of(key, mask);
+                while table[idx] != 0 {
+                    idx = (idx + 1) & mask;
+                }
+                table[idx] = entry;
+            }
+        }
+        Some(FastTransitions { table, mask })
+    }
+
+    #[inline]
+    fn get(&self, node: u32, ch: u32) -> Option<u32> {
+        let key = ((node as u64) << 16) | ch as u64;
+        let want = key + 1;
+        let mut idx = Self::slot_of(key, self.mask);
+        loop {
+            let e = unsafe { *self.table.get_unchecked(idx) };
+            if e == 0 {
+                return None;
+            }
+            if (e >> 20) == want {
+                return Some((e & 0xF_FFFF) as u32 - 1);
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+}
+
 const ROOT_SLOTS: usize = 65536;
 const NO_CHILD: u32 = u32::MAX;
 
@@ -43,7 +108,9 @@ pub struct Trie {
     edges: Vec<Edge>,
     extra: FxHashMap<u64, u32>,
     root_map: Vec<u32>,
+    fast: Option<FastTransitions>,
     pub total: i64,
+    log_total: f64,
     present_count: u32,
 }
 
@@ -66,7 +133,9 @@ impl Trie {
             edges: Vec::new(),
             extra: FxHashMap::default(),
             root_map: vec![NO_CHILD; ROOT_SLOTS],
+            fast: None,
             total: 0,
+            log_total: f64::NEG_INFINITY,
             present_count: 0,
         }
     }
@@ -127,6 +196,7 @@ impl Trie {
     fn from_entries(entries: Vec<(String, i64)>, total: i64) -> Self {
         let mut trie = Trie::empty();
         trie.total = total;
+        trie.log_total = (total as f64).ln();
         let mut temp: FxHashMap<u64, u32> = FxHashMap::default();
         temp.reserve(entries.len() * 3);
         for (word, freq) in entries {
@@ -175,6 +245,7 @@ impl Trie {
                 trie.root_map[ch as usize] = child;
             }
         }
+        trie.fast = FastTransitions::build(&trie.nodes, &trie.edges);
         trie
     }
 
@@ -228,6 +299,11 @@ impl Trie {
             }
             return self.extra.get(&extra_key(0, ch)).copied();
         }
+        if ch <= 0xFFFF {
+            if let Some(fast) = &self.fast {
+                return fast.get(node, ch);
+            }
+        }
         let n = unsafe { self.nodes.get_unchecked(node as usize) };
         let count = n.edge_count as usize;
         if count == 0 || (n.mask & mask_bit(ch)) == 0 {
@@ -277,6 +353,7 @@ impl Trie {
         if let Some(&c) = self.extra.get(&key) {
             return (c, false);
         }
+        self.fast = None;
         let next = self.nodes.len() as u32;
         self.nodes.push(Node::empty());
         self.nodes[node as usize].mask |= mask_bit(ch);
@@ -309,12 +386,46 @@ impl Trie {
         matches!(self.get_freq(key), Some(v) if v != 0)
     }
 
+    #[inline]
+    pub(crate) fn is_truthy_slice(&self, chars: &[char]) -> bool {
+        let mut cur: u32 = 0;
+        for &ch in chars {
+            match self.child(cur, ch as u32) {
+                Some(c) => cur = c,
+                None => return false,
+            }
+        }
+        let n = unsafe { self.nodes.get_unchecked(cur as usize) };
+        n.present && n.freq != 0
+    }
+
+    #[inline]
+    pub(crate) fn is_truthy_two(&self, a: u32, b: u32) -> bool {
+        let mut cur: u32 = 0;
+        match self.child(cur, a) {
+            Some(c) => cur = c,
+            None => return false,
+        }
+        match self.child(cur, b) {
+            Some(c) => cur = c,
+            None => return false,
+        }
+        let n = unsafe { self.nodes.get_unchecked(cur as usize) };
+        n.present && n.freq != 0
+    }
+
     pub fn len(&self) -> usize {
         self.present_count as usize
     }
 
     pub fn set_total(&mut self, total: i64) {
         self.total = total;
+        self.log_total = (total as f64).ln();
+    }
+
+    #[inline]
+    pub fn log_total(&self) -> f64 {
+        self.log_total
     }
 
     pub fn add_word(&mut self, word: &str, freq: i64) {
@@ -336,6 +447,7 @@ impl Trie {
         node.freq = freq;
         node.log_freq = log_weight(freq);
         self.total += freq;
+        self.log_total = (self.total as f64).ln();
     }
 
     pub fn set_raw(&mut self, word: &str, freq: i64) {

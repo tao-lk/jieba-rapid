@@ -96,8 +96,10 @@ pub fn load_default_tags() -> FxHashMap<String, String> {
 pub struct FinalSegModel {
     pub start: [f64; 4],
     pub trans: [[Option<f64>; 4]; 4],
+    pub trans_f: [[f64; 4]; 4],
     pub emit: [FxHashMap<u32, f64>; 4],
-    pub emit_lut: [Vec<f64>; 4],
+    pub emit_idx: Vec<u32>,
+    pub emit_rows: Vec<[f64; 4]>,
 }
 
 static FINALSEG_MODEL: LazyLock<FinalSegModel> = LazyLock::new(|| {
@@ -131,24 +133,41 @@ static FINALSEG_MODEL: LazyLock<FinalSegModel> = LazyLock::new(|| {
             map.insert(ch, p);
         }
     }
-    let mut emit_lut: [Vec<f64>; 4] = [
-        vec![MIN_FLOAT; 0x10000],
-        vec![MIN_FLOAT; 0x10000],
-        vec![MIN_FLOAT; 0x10000],
-        vec![MIN_FLOAT; 0x10000],
-    ];
-    for (s, map) in emit.iter().enumerate() {
-        for (&ch, &p) in map.iter() {
+    let mut used = vec![false; 0x10000];
+    for map in emit.iter() {
+        for &ch in map.keys() {
             if (ch as usize) < 0x10000 {
-                emit_lut[s][ch as usize] = p;
+                used[ch as usize] = true;
             }
+        }
+    }
+    let mut emit_idx: Vec<u32> = vec![0; 0x10000];
+    let mut emit_rows: Vec<[f64; 4]> = vec![[MIN_FLOAT; 4]];
+    for (ch, &u) in used.iter().enumerate() {
+        if !u {
+            continue;
+        }
+        let id = emit_rows.len();
+        emit_idx[ch] = id as u32;
+        let mut row = [MIN_FLOAT; 4];
+        for s in 0..4 {
+            row[s] = emit[s].get(&(ch as u32)).copied().unwrap_or(MIN_FLOAT);
+        }
+        emit_rows.push(row);
+    }
+    let mut trans_f = [[MIN_FLOAT; 4]; 4];
+    for row in 0..4 {
+        for col in 0..4 {
+            trans_f[row][col] = trans[row][col].unwrap_or(MIN_FLOAT);
         }
     }
     FinalSegModel {
         start,
         trans,
+        trans_f,
         emit,
-        emit_lut,
+        emit_idx,
+        emit_rows,
     }
 });
 
@@ -156,9 +175,26 @@ impl FinalSegModel {
     #[inline]
     pub fn emit_of(&self, state: usize, ch: u32) -> f64 {
         if (ch as usize) < 0x10000 {
-            self.emit_lut[state][ch as usize]
+            let id = unsafe { *self.emit_idx.get_unchecked(ch as usize) } as usize;
+            let row = unsafe { self.emit_rows.get_unchecked(id) };
+            unsafe { *row.get_unchecked(state) }
         } else {
             self.emit[state].get(&ch).copied().unwrap_or(MIN_FLOAT)
+        }
+    }
+
+    #[inline]
+    pub fn emit4(&self, ch: u32) -> [f64; 4] {
+        if (ch as usize) < 0x10000 {
+            let id = unsafe { *self.emit_idx.get_unchecked(ch as usize) } as usize;
+            unsafe { *self.emit_rows.get_unchecked(id) }
+        } else {
+            [
+                self.emit[0].get(&ch).copied().unwrap_or(MIN_FLOAT),
+                self.emit[1].get(&ch).copied().unwrap_or(MIN_FLOAT),
+                self.emit[2].get(&ch).copied().unwrap_or(MIN_FLOAT),
+                self.emit[3].get(&ch).copied().unwrap_or(MIN_FLOAT),
+            ]
         }
     }
 }

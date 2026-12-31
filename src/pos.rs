@@ -205,7 +205,7 @@ impl PosCore {
         let chars: Vec<char> = block.chars().collect();
         let mut offs: Vec<usize> = block.char_indices().map(|(i, _)| i).collect();
         offs.push(block.len());
-        let log_total = (trie.total as f64).ln();
+        let log_total = trie.log_total();
         let next = trie.best_path(&chars, log_total);
         let n = chars.len();
         let mut x = 0usize;
@@ -247,7 +247,7 @@ impl PosCore {
         offs.push(block.len());
         let next = {
             let trie = self.dict.trie.read().unwrap();
-            let log_total = (trie.total as f64).ln();
+            let log_total = trie.log_total();
             trie.best_path(&chars, log_total)
         };
         let n = chars.len();
