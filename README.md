@@ -99,7 +99,7 @@ print(pseg.lcut("人工智能推动产业升级", HMM=False))
 
 ### 关键词与特征词抽取
 
-`analyse`负责关键词与特征词抽取，提供TF-IDF与TextRank两条路径。jieba 0.42.1的公开`analyse`接口不包含独立摘要生成方法，本项目保持同一接口边界，不新增不兼容的方法名。
+`analyse`负责关键词与特征词抽取，提供TF-IDF与TextRank两条路径。
 
 ```python
 import jiaba_rapid.analyse as analyse
@@ -166,7 +166,6 @@ echo "我来到北京清华大学" | jiaba-rapid
 - `posseg.cut`、`lcut`、`POSTokenizer`、`pair`、`word_tag_tab`、`load_word_tag`
 - `finalseg.cut`、`viterbi`、`add_force_split`、`Force_Split_Words`、模型参数访问
 - `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`、`IDFLoader`、`KeywordExtractor`、`UndirectWeightedGraph`
-- `analyse`的公开能力为关键词与特征词抽取，不包含独立摘要生成接口
 - `ChineseAnalyzer`为可选能力，安装`whoosh`后可用，未安装时不影响其他模块导入
 - `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`
 - 字节输入按UTF-8优先、GBK回退解码，空串、标点、空白、混合中英文与数字保持jieba行为
