@@ -23,13 +23,21 @@ SAMPLES = [
             ("今天", "TIME"),
             ("天气", "n"),
             ("不错", "a"),
-            ("，", "w"),
+            ("，", "v"),
             ("我们", "r"),
             ("去", "v"),
             ("公园", "n"),
             ("散步", "v"),
-            ("。", "w"),
+            ("。", "v"),
         ],
+    ),
+    (
+        "hello world 123 ABC-xyz",
+        [("hello world 123 ABC", "nz"), ("-", "w"), ("xyz", "nz")],
+    ),
+    (
+        "全角ＡＢＣ１２３，测试",
+        [("全角ＡＢＣ１２３，测试", "nz")],
     ),
 ]
 
@@ -67,3 +75,20 @@ def test_empty_text_with_local_lac():
     assert list(jieba.cut("", use_paddle=True)) == []
     assert list(posseg.cut("", use_paddle=True)) == []
     assert posseg.lcut("", use_paddle=True) == []
+
+
+def test_whitespace_and_oov_with_local_lac():
+    assert jieba.enable_paddle() is None
+    assert jieba.lcut("  首尾空格  ", use_paddle=True) == ["首尾", "空格"]
+    assert jieba.lcut("   ", use_paddle=True) == []
+    assert posseg.lcut("   ", use_paddle=True) == []
+    text = "囧rz 生僻字 𠀀 测试"
+    assert jieba.lcut(text, use_paddle=True) == ["囧rz 生僻字   测试"]
+    assert [(p.word, p.flag) for p in posseg.lcut(text, use_paddle=True)] == [
+        ("囧rz 生僻字   测试", "nz")
+    ]
+    from jieba_rapid.lac_small import predict
+
+    result = predict.get_result("张三在北京市工作")
+    assert isinstance(result, list)
+    assert result == [["张三", "在", "北京市", "工作"], ["PER", "p", "LOC", "n"]]

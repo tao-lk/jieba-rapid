@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ONNX词法分析的兼容预测入口。"""
+"""本地ONNX词法分析的预测入口。"""
 
 import threading
 
@@ -22,14 +22,13 @@ def get_sent(text):
     """返回分词结果列表。"""
     if text is None or text == "":
         return []
-    return [word for word, _tag in _get_lac().run(text)]
+    sents, _tags = _get_lac()._predict_lists(text)
+    return sents
 
 
 def get_result(text):
     """返回分词列表与词性列表。"""
     if text is None or text == "":
-        return [], []
-    result = _get_lac().run(text)
-    sents = [word for word, _tag in result]
-    tags = [tag for _word, tag in result]
-    return sents, tags
+        return [[], []]
+    sents, tags = _get_lac()._predict_lists(text)
+    return [sents, tags]
