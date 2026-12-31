@@ -4,8 +4,11 @@ use crate::trie::Trie;
 use pyo3::exceptions::{PyFileNotFoundError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::{Arc, RwLock};
+
+//262144个词条约覆盖300万字语料的高频词，同时限制常驻内存上限
+const TOKEN_CACHE_LIMIT: usize = 262_144;
 
 pub struct DictInner {
     pub trie: RwLock<Trie>,
@@ -14,6 +17,7 @@ pub struct DictInner {
 #[pyclass(module = "jiaba_rapid._core")]
 pub struct TokenizerCore {
     pub inner: Arc<DictInner>,
+    token_cache: RwLock<FxHashMap<Box<str>, Py<PyString>>>,
 }
 
 fn build_force(words: Option<Vec<String>>) -> FxHashSet<String> {
@@ -35,6 +39,7 @@ impl TokenizerCore {
             inner: Arc::new(DictInner {
                 trie: RwLock::new(Trie::empty()),
             }),
+            token_cache: RwLock::new(FxHashMap::default()),
         }
     }
 
@@ -109,19 +114,14 @@ impl TokenizerCore {
         hmm: bool,
         force: Option<Vec<String>>,
     ) -> Bound<'py, PyList> {
-        let force = build_force(force);
-        let mut ranges: Vec<(usize, usize)> = Vec::new();
-        self.inner
-            .trie
-            .read()
-            .unwrap()
-            .cut_ranges(sentence, cut_all, hmm, &force, &mut ranges);
-        PyList::new_bound(
-            py,
+        let ranges = py.allow_threads(|| {
+            let force = build_force(force);
+            let mut ranges: Vec<(usize, usize)> = Vec::new();
+            let trie = self.inner.trie.read().unwrap();
+            trie.cut_ranges(sentence, cut_all, hmm, &force, &mut ranges);
             ranges
-                .into_iter()
-                .map(|(a, b)| PyString::new_bound(py, &sentence[a..b])),
-        )
+        });
+        self.build_tokens(py, sentence, &ranges)
     }
 
     #[pyo3(signature = (sentence, hmm=true, force=None))]
@@ -132,19 +132,14 @@ impl TokenizerCore {
         hmm: bool,
         force: Option<Vec<String>>,
     ) -> Bound<'py, PyList> {
-        let force = build_force(force);
-        let mut ranges: Vec<(usize, usize)> = Vec::new();
-        self.inner
-            .trie
-            .read()
-            .unwrap()
-            .cut_for_search_ranges(sentence, hmm, &force, &mut ranges);
-        PyList::new_bound(
-            py,
+        let ranges = py.allow_threads(|| {
+            let force = build_force(force);
+            let mut ranges: Vec<(usize, usize)> = Vec::new();
+            let trie = self.inner.trie.read().unwrap();
+            trie.cut_for_search_ranges(sentence, hmm, &force, &mut ranges);
             ranges
-                .into_iter()
-                .map(|(a, b)| PyString::new_bound(py, &sentence[a..b])),
-        )
+        });
+        self.build_tokens(py, sentence, &ranges)
     }
 
     #[pyo3(signature = (sentence, mode="default", hmm=true, force=None))]
@@ -165,6 +160,32 @@ impl TokenizerCore {
 }
 
 impl TokenizerCore {
+    fn build_tokens<'py>(
+        &self,
+        py: Python<'py>,
+        sentence: &str,
+        ranges: &[(usize, usize)],
+    ) -> Bound<'py, PyList> {
+        let mut cache = self.token_cache.write().unwrap();
+        if cache.len() >= TOKEN_CACHE_LIMIT {
+            cache.clear();
+        }
+        PyList::new_bound(
+            py,
+            ranges.iter().map(|&(a, b)| {
+                let token = &sentence[a..b];
+                if let Some(cached) = cache.get(token) {
+                    return cached.bind(py).clone();
+                }
+                let item = PyString::new_bound(py, token);
+                if cache.len() < TOKEN_CACHE_LIMIT {
+                    cache.insert(token.into(), item.clone().unbind());
+                }
+                item
+            }),
+        )
+    }
+
     pub(crate) fn cut_words(&self, sentence: &str, hmm: bool) -> Vec<String> {
         let force = FxHashSet::default();
         self.inner

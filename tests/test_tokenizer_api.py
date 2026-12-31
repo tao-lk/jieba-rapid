@@ -180,7 +180,7 @@ def test_initialize_and_set_dictionary(mini_dict):
 
 
 def test_repr_and_module_aliases():
-    assert jieba.__version__ == "0.0.2"
+    assert jieba.__version__ == "0.0.3"
     assert jieba.__license__ == "MIT"
     assert callable(jieba.cut)
     assert callable(jieba.lcut)
@@ -204,3 +204,16 @@ def test_enable_parallel_windows():
             assert jieba.lcut("我来到北京清华大学") == ["我", "来到", "北京", "清华大学"]
         finally:
             jieba.disable_parallel()
+
+
+def test_concurrent_lcut_matches_sequential():
+    from concurrent.futures import ThreadPoolExecutor
+
+    text = "我来到北京清华大学，他来到了网易杭研大厦。" * 80
+    expected = jieba.lcut(text)
+    search_expected = jieba.lcut_for_search(text)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: jieba.lcut(text), range(8)))
+        search_results = list(pool.map(lambda _: jieba.lcut_for_search(text), range(8)))
+    assert all(item == expected for item in results)
+    assert all(item == search_expected for item in search_results)

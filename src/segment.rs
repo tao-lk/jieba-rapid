@@ -916,6 +916,13 @@ impl Trie {
         let mut offs: Vec<usize> = Vec::new();
         for &(a, b) in &words {
             let w = &sentence[a..b];
+            let mut probe = w.chars();
+            probe.next();
+            probe.next();
+            if probe.next().is_none() {
+                out.push((a, b));
+                continue;
+            }
             offs.clear();
             for (i, _) in w.char_indices() {
                 offs.push(i);
