@@ -5,6 +5,9 @@ edition = "2021"
 description = "High performance Chinese word segmentation with a Rust core"
 license = "MIT"
 authors = ["洛卡"]
+homepage = "https://github.com/tao-lk/jiaba-rapid"
+repository = "https://github.com/tao-lk/jiaba-rapid"
+readme = "README.md"
 include = ["src/**/*", "jiaba_rapid/assets/*.bin", "Cargo.toml"]
 
 [lib]
