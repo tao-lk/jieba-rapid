@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tao-lk/jieba-rapid/main/docs/logo.png" alt="jieba-rapid" width="720">
+  <img src="https://raw.githubusercontent.com/tao-lk/jieba-rapid/main/docs/jieba-rapid-logo.png" alt="jieba-rapid" width="720">
 </p>
 
 <h1 align="center">jieba-rapid</h1>
