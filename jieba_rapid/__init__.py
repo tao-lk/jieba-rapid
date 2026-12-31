@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import absolute_import, unicode_literals
 
-__version__ = '0.0.7'
+__version__ = '0.0.8'
 __license__ = 'MIT'
 
 import io
@@ -28,6 +28,14 @@ log_console = logging.StreamHandler(sys.stderr)
 default_logger = logging.getLogger(__name__)
 default_logger.setLevel(logging.WARNING)
 default_logger.addHandler(log_console)
+
+# 随包分发的skill在导入时按版本同步到用户目录，写盘失败不能影响文本处理
+try:
+    from ._skill_install import install as _install_skill
+
+    _install_skill(__version__)
+except Exception:
+    pass
 
 DICT_WRITING = {}
 

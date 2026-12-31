@@ -78,4 +78,4 @@ def test_cli_custom_dict(tmp_path):
 def test_cli_version(tmp_path):
     result = run_cli(["-V"], tmp_path)
     assert result.returncode == 0
-    assert "0.0.7" in result.stdout
+    assert "0.0.8" in result.stdout

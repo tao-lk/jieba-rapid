@@ -47,6 +47,7 @@
 | 内置资产 | 词频表、未登录词识别参数、词性表与IDF表以紧凑二进制资产随包分发 |
 | 命令行 | `jieba-rapid`与`python -m jieba_rapid`保持jieba命令行参数约定 |
 | 构建分发 | abi3轮子，一次构建可运行于Python3.8及以上版本 |
+| 随包技能 | 内置`jieba-rapid`使用手册，导入时按版本同步到用户技能的`~/.agents/skills/jieba-rapid`目录 |
 
 ## 安装
 
@@ -61,6 +62,19 @@ pip install maturin
 maturin build --release
 pip install dist/jieba_rapid-*.whl
 ```
+
+### 随包技能
+
+包内自带`jieba-rapid`使用手册，位于`jieba_rapid/skills/jieba-rapid`目录，包含入口手册与接口、关键词抽取、并行调用、常见问题四份参考文档。执行`import jieba_rapid`时，包按当前版本把手册同步到用户主目录下的`.agents/skills/jieba-rapid`。版本号相同时跳过覆盖，包升级时逐文件更新，不删除目标目录中用户自行添加的文件。
+
+设置环境变量`JIEBA_RAPID_NO_SKILL=1`可关闭自动同步。修改手册但未提升包版本时，可显式刷新：
+
+```python
+import jieba_rapid
+jieba_rapid._skill_install.install(jieba_rapid.__version__, force=True)
+```
+
+同步失败不影响分词、词性标注、关键词抽取与命令行功能，也不改变顶层模块的公开接口。
 
 ## 快速开始
 
@@ -314,7 +328,7 @@ cargo test
 cargo fmt --check
 ```
 
-当前83项自动化测试全部通过，覆盖范围如下：
+当前87项自动化测试全部通过，覆盖范围如下：
 
 | 测试范围 | 覆盖内容 |
 | --- | --- |
@@ -329,6 +343,7 @@ cargo fmt --check
 | 默认并发 | 默认分词自动并发与串行结果一致、全模式与HMM组合、搜索引擎模式、全局开关、单次`parallel`与`threads`、字节输入、用户词典与强制拆分、默认`stderr`无进度输出、参数校验 |
 | 批量并发 | `cut_parallel`与`lcut_parallel`、分词模型传入、线程数`auto`与整数校验、字节与生成器输入、顺序一致性、用户词典与强制拆分、原生进度条开关与`stderr`输出 |
 | 命令行与发布 | CLI参数、默认分隔符、词性模式、静默模式、标准输入、版本号输出 |
+| 随包技能 | 技能文件布局与元数据、首次同步、同版本跳过、强制刷新、版本变化覆盖、保留用户附件、环境变量关闭、导入自动同步 |
 
 ---
 
