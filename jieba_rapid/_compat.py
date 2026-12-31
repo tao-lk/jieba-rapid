@@ -20,23 +20,27 @@ def get_module_res(*res):
 
 
 def enable_paddle():
+    """启用内置ONNX词法分析模式。
+
+    为保持接口兼容，函数名与状态表沿用原有命名，但不依赖PaddlePaddle。
+    """
     try:
-        import paddle  # noqa: F401
+        import onnxruntime  # noqa: F401
+        import numpy  # noqa: F401
     except ImportError:
         default_logger.debug(
-            "Paddle is unavailable, now back to the built-in segmentation engine."
+            "ONNX Runtime is unavailable, now back to the built-in segmentation engine."
         )
         return
     try:
         import jieba_rapid.lac_small.predict as predict  # noqa: F401
-    except ImportError:
+    except Exception:
         default_logger.debug(
-            "Import error, cannot find paddle.fluid and predict module. "
-            "Now, back to the built-in segmentation engine."
+            "Local lexical model is unavailable, now back to the built-in segmentation engine."
         )
-    else:
-        default_logger.debug("Paddle enabled successfully......")
-        check_paddle_install['is_paddle_installed'] = True
+        return
+    default_logger.debug("Local lexical analyzer enabled successfully......")
+    check_paddle_install['is_paddle_installed'] = True
 
 
 PY2 = sys.version_info[0] == 2

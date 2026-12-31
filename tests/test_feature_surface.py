@@ -168,10 +168,13 @@ def test_model_attributes_and_finalseg_helpers():
     assert list(finalseg.cut(b"abc 3.14%")) == ["abc", " ", "3.14%"]
 
 
-def test_paddle_noop_and_logging_and_parallel_cleanup():
-    if importlib.util.find_spec("paddle") is None:
-        assert jieba.enable_paddle() is None
-        assert jieba.check_paddle_install["is_paddle_installed"] is False
+def test_local_lac_switch_and_logging_and_parallel_cleanup():
+    has_onnx = (
+        importlib.util.find_spec("onnxruntime") is not None
+        and importlib.util.find_spec("numpy") is not None
+    )
+    assert jieba.enable_paddle() is None
+    assert jieba.check_paddle_install["is_paddle_installed"] is has_onnx
     old_level = jieba.default_logger.level
     try:
         jieba.setLogLevel(60)

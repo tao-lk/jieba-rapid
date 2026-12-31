@@ -32,6 +32,9 @@ classifiers = [
     "Topic :: Text Processing :: Linguistic",
 ]
 
+[project.optional-dependencies]
+lac = ["onnxruntime>=1.16", "numpy>=1.20"]
+
 [project.urls]
 Homepage = "https://github.com/tao-lk/jieba-rapid"
 Repository = "https://github.com/tao-lk/jieba-rapid"
@@ -46,6 +49,9 @@ module-name = "jieba_rapid._core"
 features = ["pyo3/extension-module"]
 include = [
     "jieba_rapid/assets/*.bin",
+    "jieba_rapid/lac_small/*.onnx",
+    "jieba_rapid/lac_small/*.npy",
+    "jieba_rapid/lac_small/*.dic",
 ]
 
 [tool.pytest.ini_options]

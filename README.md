@@ -187,6 +187,21 @@ print(jieba.lcut_parallel(docs, threads=4, HMM=False, progress=False))
 - `cut_all`、`HMM`、`use_paddle`与单条分词接口保持一致；自定义覆盖`cut`或`lcut`的分词器走线程池兼容路径。
 - 进度条、任务分发与结果收集由Rust侧完成，刷新节流为50ms，避免逐条回调Python带来的开销。在2,933,406字符、1,502篇文档的批量语料上实测，顺序调用耗时118.1ms，`cut_parallel(threads="auto", progress=False)`耗时54.5ms，提升2.17倍；开启进度条耗时56.2ms。
 
+## 本地ONNX词法分析
+
+`enable_paddle`沿用原接口名称，实际启用内置的本地ONNX词法分析模型，不依赖PaddlePaddle。模型文件随包分发，推理只依赖`onnxruntime`与`numpy`，未安装时自动回退到内置分词引擎。
+
+```python
+import jieba_rapid as jieba
+import jieba_rapid.posseg as posseg
+
+jieba.enable_paddle()
+print(jieba.lcut("张三在北京市工作", use_paddle=True))
+print([(p.word, p.flag) for p in posseg.lcut("张三在北京市工作", use_paddle=True)])
+```
+
+可通过`pip install "jieba-rapid[lac]"`安装可选推理依赖。未调用`enable_paddle`时，`use_paddle=True`与原有行为一致，自动使用内置分词与词性标注引擎。
+
 ## 搜索引擎模式的等价剪枝
 
 搜索引擎模式`cut_for_search`与`tokenize(mode="search")`先按精确模式得到主词`w`，再按原顺序输出`w`中命中词典的2元子词和3元子词，最后输出`w`自身。
@@ -209,7 +224,7 @@ print(jieba.lcut_parallel(docs, threads=4, HMM=False, progress=False))
 - `finalseg.cut`、`viterbi`、`add_force_split`、`Force_Split_Words`、模型参数访问
 - `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`、`IDFLoader`、`KeywordExtractor`、`UndirectWeightedGraph`
 - `ChineseAnalyzer`为可选能力，安装`whoosh`后可用，未安装时不影响其他模块导入
-- `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`
+- `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`，其中`enable_paddle`启用本地ONNX词法分析模型
 - 扩展接口`cut_parallel`与`lcut_parallel`提供Rust多线程批量分词，`set_parallel`与`get_parallel_config`提供默认分词并发配置
 - 默认`cut`、`lcut`、`cut_for_search`、`lcut_for_search`新增可选参数`parallel`与`threads`，未传入时沿用默认配置，既有调用方式与输出保持不变
 - 字节输入按UTF-8优先、GBK回退解码，空串、标点、空白、混合中英文与数字保持jieba行为
@@ -298,7 +313,7 @@ cargo test
 cargo fmt --check
 ```
 
-当前79项自动化测试全部通过，覆盖范围如下：
+当前82项自动化测试全部通过，覆盖范围如下：
 
 | 测试范围 | 覆盖内容 |
 | --- | --- |
@@ -309,7 +324,7 @@ cargo fmt --check
 | 关键词与特征词抽取 | TF-IDF与TextRank固定期望值、`topK`、`withWeight`、`allowPOS`、`withFlag`、`span`、空串与字节输入 |
 | 抽取扩展能力 | 自定义停用词、自定义IDF、自定义分词器回退、全局停用词同步、缺失文件报错 |
 | 词典与模型接口 | `Tokenizer`初始化、`gen_pfdict`、自定义词典、用户词典边界格式、动态增删词、接口导出 |
-| 检索与扩展 | `ChineseAnalyzer`可选依赖、`enable_paddle`无依赖行为、日志级别、并行接口清理 |
+| 检索与扩展 | `ChineseAnalyzer`可选依赖、本地ONNX词法分析开关与结果、日志级别、并行接口清理 |
 | 默认并发 | 默认分词自动并发与串行结果一致、全模式与HMM组合、搜索引擎模式、全局开关、单次`parallel`与`threads`、字节输入、用户词典与强制拆分、默认`stderr`无进度输出、参数校验 |
 | 批量并发 | `cut_parallel`与`lcut_parallel`、分词模型传入、线程数`auto`与整数校验、字节与生成器输入、顺序一致性、用户词典与强制拆分、原生进度条开关与`stderr`输出 |
 | 命令行与发布 | CLI参数、默认分隔符、词性模式、静默模式、标准输入、版本号输出 |
