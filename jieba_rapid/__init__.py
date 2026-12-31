@@ -26,7 +26,7 @@ DEFAULT_DICT_NAME = "dict.txt"
 
 log_console = logging.StreamHandler(sys.stderr)
 default_logger = logging.getLogger(__name__)
-default_logger.setLevel(logging.DEBUG)
+default_logger.setLevel(logging.WARNING)
 default_logger.addHandler(log_console)
 
 DICT_WRITING = {}
@@ -171,16 +171,11 @@ class Tokenizer(object):
             if self.initialized:
                 return
 
-            default_logger.debug("Building prefix dict from %s ..." % (abs_path or 'the default dictionary'))
-            t1 = time.time()
             if abs_path == DEFAULT_DICT:
                 self._core.load_default()
             else:
                 self._core.load_path(abs_path)
             self.initialized = True
-            default_logger.debug(
-                "Loading model cost %.3f seconds." % (time.time() - t1))
-            default_logger.debug("Prefix dict has been built successfully.")
 
     def check_initialized(self):
         if not self.initialized:

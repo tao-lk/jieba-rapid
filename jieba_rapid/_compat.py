@@ -5,7 +5,7 @@ import sys
 
 log_console = logging.StreamHandler(sys.stderr)
 default_logger = logging.getLogger(__name__)
-default_logger.setLevel(logging.DEBUG)
+default_logger.setLevel(logging.WARNING)
 
 
 def setLogLevel(log_level):

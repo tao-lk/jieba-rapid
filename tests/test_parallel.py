@@ -264,7 +264,6 @@ def test_default_cut_parallel_emits_no_progress_and_matches_serial_in_subprocess
     env["PYTHONPATH"] = repo_root + os.pathsep + env.get("PYTHONPATH", "")
     code = r"""
 import io, contextlib, jieba_rapid as j
-j.setLogLevel(60)
 text = '我来到北京清华大学，他来到了网易杭研大厦。\n' * 2000
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
