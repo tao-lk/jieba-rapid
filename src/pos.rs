@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::{Arc, RwLock};
 
-#[pyclass(module = "jiaba_rapid._core")]
+#[pyclass(module = "jieba_rapid._core")]
 pub struct PosCore {
     dict: Arc<DictInner>,
     tags: RwLock<FxHashMap<String, String>>,

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tao-lk/jiaba-rapid/main/docs/logo.png" alt="jiaba-rapid" width="720">
+  <img src="https://raw.githubusercontent.com/tao-lk/jieba-rapid/main/docs/logo.png" alt="jieba-rapid" width="720">
 </p>
 
-<h1 align="center">jiaba-rapid</h1>
+<h1 align="center">jieba-rapid</h1>
 
 <p align="center">对jieba中文文本处理库进行Rust底层重构的高性能实现</p>
 
@@ -12,7 +12,7 @@
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-PyO3%20abi3-f97316?logo=rust&logoColor=white" alt="Rust"></a>
 </p>
 
-`jiaba-rapid`是对jieba中文文本处理库进行Rust底层重构的高性能实现，导入名为`jiaba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
+`jieba-rapid`是对jieba中文文本处理库进行Rust底层重构的高性能实现，导入名为`jieba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
 
 项目覆盖jieba的完整公开能力，包括中文分词、全模式与搜索引擎模式、词性标注、未登录词识别、关键词与特征词抽取、自定义词典与用户词典、停用词与自定义IDF、Whoosh分词器集成、并行接口约定和命令行工具，不只是单一的分词库。
 
@@ -20,7 +20,7 @@
 
 - 作者：洛卡
 - 许可证：MIT
-- 项目主页：<https://github.com/tao-lk/jiaba-rapid>
+- 项目主页：<https://github.com/tao-lk/jieba-rapid>
 
 ## 目录
 
@@ -36,7 +36,7 @@
 
 | 层面 | 能力 |
 | --- | --- |
-| 模块布局 | `jiaba_rapid`、`posseg`、`finalseg`、`analyse`与jieba对齐 |
+| 模块布局 | `jieba_rapid`、`posseg`、`finalseg`、`analyse`与jieba对齐 |
 | 分词模式 | 精确模式、全模式、搜索引擎模式、HMM开关、强制拆分词、并行接口约定 |
 | 词性标注 | `posseg.cut`、`lcut`、`POSTokenizer`、词性词典、用户词典词性同步、未登录词词性标注 |
 | 关键词抽取 | `analyse.extract_tags`、`analyse.textrank`，支持`topK`、`withWeight`、`allowPOS`、`withFlag`、`span` |
@@ -46,13 +46,13 @@
 | 输入输出 | `tokenize`字符位置输出、字节输入解码、生成器惰性求值、空串与混合文本处理 |
 | 检索集成 | 提供`ChineseAnalyzer`，安装`whoosh`后可直接用于检索分词 |
 | 内置资产 | 词频表、未登录词识别参数、词性表与IDF表以紧凑二进制资产随包分发 |
-| 命令行 | `jiaba-rapid`与`python -m jiaba_rapid`保持jieba命令行参数约定 |
+| 命令行 | `jieba-rapid`与`python -m jieba_rapid`保持jieba命令行参数约定 |
 | 构建分发 | abi3轮子，一次构建可运行于Python3.8及以上版本 |
 
 ## 安装
 
 ```bash
-pip install jiaba-rapid
+pip install jieba-rapid
 ```
 
 也可以从源码构建，需要Rust工具链：
@@ -60,7 +60,7 @@ pip install jiaba-rapid
 ```bash
 pip install maturin
 maturin build --release
-pip install dist/jiaba_rapid-*.whl
+pip install dist/jieba_rapid-*.whl
 ```
 
 ## 快速开始
@@ -68,7 +68,7 @@ pip install dist/jiaba_rapid-*.whl
 ### 基础分词
 
 ```python
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 
 print(jieba.lcut("我来到北京清华大学"))
 # ['我', '来到', '北京', '清华大学']
@@ -89,7 +89,7 @@ print(jieba.lcut("量子计算平台很强大"))
 ### 词性标注
 
 ```python
-import jiaba_rapid.posseg as pseg
+import jieba_rapid.posseg as pseg
 
 for word, flag in pseg.cut("我来到北京清华大学"):
     print(word, flag)
@@ -102,7 +102,7 @@ print(pseg.lcut("人工智能推动产业升级", HMM=False))
 `analyse`负责关键词与特征词抽取，提供TF-IDF与TextRank两条路径。
 
 ```python
-import jiaba_rapid.analyse as analyse
+import jieba_rapid.analyse as analyse
 
 text = "人工智能推动产业升级，人工智能技术应用于医疗影像。机器学习是人工智能的重要分支。"
 print(analyse.extract_tags(text, topK=5, withWeight=True))
@@ -114,7 +114,7 @@ print(analyse.textrank(text, topK=5, allowPOS=("n", "vn", "v", "ns"), withFlag=T
 自定义停用词与IDF：
 
 ```python
-from jiaba_rapid.analyse import TFIDF, TextRank
+from jieba_rapid.analyse import TFIDF, TextRank
 
 extractor = TFIDF()
 extractor.set_stop_words("stopwords.txt")
@@ -129,7 +129,7 @@ print(ranker.textrank(text, topK=5, withWeight=True))
 
 ```python
 import io
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 
 tokenizer = jieba.Tokenizer()
 tokenizer.load_userdict(io.BytesIO("量子计算 50 n\n".encode("utf-8")))
@@ -139,10 +139,10 @@ print(tokenizer.lcut("量子计算", HMM=False))
 ### 命令行
 
 ```bash
-jiaba-rapid input.txt
-python -m jiaba_rapid -d "|" -n input.txt
-python -m jiaba_rapid -p : input.txt
-echo "我来到北京清华大学" | jiaba-rapid
+jieba-rapid input.txt
+python -m jieba_rapid -d "|" -n input.txt
+python -m jieba_rapid -p : input.txt
+echo "我来到北京清华大学" | jieba-rapid
 ```
 
 ## 搜索引擎模式的等价剪枝
@@ -178,7 +178,7 @@ echo "我来到北京清华大学" | jiaba-rapid
 
 ### 单次大文本调用
 
-| 模式 | jiaba-rapid | 原版jieba 0.42.1 | 加速比 |
+| 模式 | jieba-rapid | 原版jieba 0.42.1 | 加速比 |
 | --- | ---: | ---: | ---: |
 | 精确模式，开启HMM | 269.5ms | 9850.4ms | 36.6倍 |
 | 精确模式，关闭HMM | 196.4ms | 4546.6ms | 23.1倍 |
@@ -190,15 +190,15 @@ echo "我来到北京清华大学" | jiaba-rapid
 
 将同一份语料切分为1,502个文档，每篇约2,000字符，顺序调用默认精确模式；预热后取2次运行最小值，结果包含逐文档分词与列表物化开销。
 
-| 调用方式 | jiaba-rapid | 原版jieba 0.42.1 | 加速比 |
+| 调用方式 | jieba-rapid | 原版jieba 0.42.1 | 加速比 |
 | --- | ---: | ---: | ---: |
 | 顺序批量调用 | 324.5ms | 10300.4ms | 31.7倍 |
 
 ### 并发调用
 
-线程池测试使用同一份1,502文档批量语料，预热后取2次运行最小值。jiaba-rapid在Rust核心分词阶段释放GIL，线程池能够并行执行核心计算；原版jieba全程受GIL约束，增加线程不会提升吞吐。下表同时给出同并发度下相对原版jieba 0.42.1的加速比，以及jiaba-rapid相对自身顺序调用的吞吐提升。
+线程池测试使用同一份1,502文档批量语料，预热后取2次运行最小值。jieba-rapid在Rust核心分词阶段释放GIL，线程池能够并行执行核心计算；原版jieba全程受GIL约束，增加线程不会提升吞吐。下表同时给出同并发度下相对原版jieba 0.42.1的加速比，以及jieba-rapid相对自身顺序调用的吞吐提升。
 
-| 线程数 | jiaba-rapid | 原版jieba 0.42.1 | 同并发加速比 | 相对顺序调用 |
+| 线程数 | jieba-rapid | 原版jieba 0.42.1 | 同并发加速比 | 相对顺序调用 |
 | --- | ---: | ---: | ---: | ---: |
 | 2 | 172.4ms | 10168.7ms | 59.0倍 | 1.88倍 |
 | 4 | 179.9ms | 10347.7ms | 57.5倍 | 1.80倍 |
@@ -206,7 +206,7 @@ echo "我来到北京清华大学" | jiaba-rapid
 
 进程池测试使用4份语料副本，共12,009,120字符、6,008个文档，任务分块大小32；统计时间不含进程池创建与预热，返回值为各文档词数。
 
-| 进程数 | jiaba-rapid | 原版jieba 0.42.1 | 同并发加速比 |
+| 进程数 | jieba-rapid | 原版jieba 0.42.1 | 同并发加速比 |
 | --- | ---: | ---: | ---: |
 | 4 | 415.1ms | 12579.2ms | 30.3倍 |
 | 8 | 297.8ms | 8106.8ms | 27.2倍 |
@@ -243,4 +243,4 @@ cargo fmt --check
 
 ---
 
-<p align="center">jiaba-rapid · 洛卡 · MIT License</p>
+<p align="center">jieba-rapid · 洛卡 · MIT License</p>

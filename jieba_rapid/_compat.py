@@ -28,7 +28,7 @@ def enable_paddle():
         )
         return
     try:
-        import jiaba_rapid.lac_small.predict as predict  # noqa: F401
+        import jieba_rapid.lac_small.predict as predict  # noqa: F401
     except ImportError:
         default_logger.debug(
             "Import error, cannot find paddle.fluid and predict module. "

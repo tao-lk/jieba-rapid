@@ -1,10 +1,10 @@
 use rustc_hash::FxHashMap;
 use std::sync::LazyLock;
 
-const LEXICON_BYTES: &[u8] = include_bytes!("../jiaba_rapid/assets/lexicon.bin");
-const FINALSEG_BYTES: &[u8] = include_bytes!("../jiaba_rapid/assets/finalseg.bin");
-const POSSEG_BYTES: &[u8] = include_bytes!("../jiaba_rapid/assets/posseg.bin");
-const IDF_BYTES: &[u8] = include_bytes!("../jiaba_rapid/assets/idf.bin");
+const LEXICON_BYTES: &[u8] = include_bytes!("../jieba_rapid/assets/lexicon.bin");
+const FINALSEG_BYTES: &[u8] = include_bytes!("../jieba_rapid/assets/finalseg.bin");
+const POSSEG_BYTES: &[u8] = include_bytes!("../jieba_rapid/assets/posseg.bin");
+const IDF_BYTES: &[u8] = include_bytes!("../jieba_rapid/assets/idf.bin");
 
 pub const MIN_FLOAT: f64 = -3.14e100;
 

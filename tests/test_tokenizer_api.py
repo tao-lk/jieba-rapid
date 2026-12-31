@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def test_add_word_del_word_and_prefix_freq():
         assert tokenizer.user_word_tag_tab.get(word) == "nz"
     finally:
         tokenizer.del_word(word)
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         finalseg.Force_Split_Words.discard(word)
     assert tokenizer.FREQ[word] == 0
     assert tokenizer.lcut(word, HMM=False) != [word]
@@ -92,7 +92,7 @@ def test_add_word_auto_frequency():
         assert tokenizer.lcut(word, HMM=False) == [word]
     finally:
         tokenizer.del_word(word)
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         finalseg.Force_Split_Words.discard(word)
 
 
@@ -110,7 +110,7 @@ def test_suggest_freq_tune():
         assert tokenizer.FREQ[word] == merged
     finally:
         tokenizer.del_word(word)
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         finalseg.Force_Split_Words.discard(word)
 
 
@@ -127,7 +127,7 @@ def test_load_userdict_from_bytesio():
         assert tokenizer.user_word_tag_tab["云计算平台"] == "n"
         assert tokenizer.user_word_tag_tab["量子计算"] == "nz"
     finally:
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         for w in ("云计算平台", "量子计算", "自然语言处理"):
             tokenizer.del_word(w)
             finalseg.Force_Split_Words.discard(w)
@@ -143,7 +143,7 @@ def test_load_userdict_from_path(tmp_path):
         assert tokenizer.user_word_tag_tab["分词测试词"] == "n"
     finally:
         tokenizer.del_word("分词测试词")
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         finalseg.Force_Split_Words.discard("分词测试词")
 
 

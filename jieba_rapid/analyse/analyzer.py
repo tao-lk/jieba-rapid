@@ -4,7 +4,7 @@ from whoosh.analysis import RegexAnalyzer, LowercaseFilter, StopFilter, StemFilt
 from whoosh.analysis import Tokenizer, Token
 from whoosh.lang.porter import stem
 
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 import re
 
 STOP_WORDS = frozenset(('a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can',

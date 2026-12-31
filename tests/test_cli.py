@@ -14,7 +14,7 @@ def run_cli(args, tmp_path, stdin_text=None):
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = REPO_ROOT + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.run(
-        [sys.executable, "-m", "jiaba_rapid", "-q"] + list(args),
+        [sys.executable, "-m", "jieba_rapid", "-q"] + list(args),
         input=stdin_text,
         capture_output=True,
         text=True,

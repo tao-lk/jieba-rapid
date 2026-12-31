@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 import pytest
 
-import jiaba_rapid as jieba
-import jiaba_rapid.analyse as analyse
-import jiaba_rapid.posseg as pseg
+import jieba_rapid as jieba
+import jieba_rapid.analyse as analyse
+import jieba_rapid.posseg as pseg
 
 
 def tagged(sentence, HMM=True):
@@ -86,7 +86,7 @@ def test_postokenizer_user_dictionary_tags():
         assert tagged_with(postokenizer, word) == [(word, "nz")]
     finally:
         tokenizer.del_word(word)
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         finalseg.Force_Split_Words.discard(word)
 
 

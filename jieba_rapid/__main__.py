@@ -3,13 +3,13 @@
 import sys
 from argparse import ArgumentParser
 
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 from ._compat import *
 
 
 def build_parser():
     parser = ArgumentParser(
-        usage="%s -m jiaba_rapid [options] filename" % sys.executable,
+        usage="%s -m jieba_rapid [options] filename" % sys.executable,
         description="Jieba command line interface.",
         epilog="If no filename specified, use STDIN instead.")
     parser.add_argument("-d", "--delimiter", metavar="DELIM", default=' / ',
@@ -40,11 +40,11 @@ def main(argv=None):
     if args.quiet:
         jieba.setLogLevel(60)
     if args.pos:
-        import jiaba_rapid.posseg
+        import jieba_rapid.posseg
         posdelim = args.pos
 
         def cutfunc(sentence, _, HMM=True):
-            for w, f in jiaba_rapid.posseg.cut(sentence, HMM):
+            for w, f in jieba_rapid.posseg.cut(sentence, HMM):
                 yield w + posdelim + f
     else:
         cutfunc = jieba.cut

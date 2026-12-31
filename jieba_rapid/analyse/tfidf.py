@@ -3,8 +3,8 @@ from __future__ import absolute_import
 import os
 from operator import itemgetter
 
-import jiaba_rapid as jieba
-import jiaba_rapid.posseg
+import jieba_rapid as jieba
+import jieba_rapid.posseg
 from .. import _core
 from .._mapping import IdfMapping
 from .._compat import strdecode
@@ -92,10 +92,10 @@ class TFIDF(KeywordExtractor):
             sentence = strdecode(sentence)
         if use_pos:
             self.postokenizer.makesure_userdict_loaded()
-            if jiaba_rapid_re_han_internal().search(sentence):
+            if jieba_rapid_re_han_internal().search(sentence):
                 self.postokenizer.tokenizer.check_initialized()
         else:
-            if jiaba_rapid_re_han_default().search(sentence):
+            if jieba_rapid_re_han_default().search(sentence):
                 self.tokenizer.check_initialized()
         result = _core.tfidf_extract(
             self.tokenizer._core,
@@ -108,8 +108,8 @@ class TFIDF(KeywordExtractor):
         )
         if use_pos and withFlag:
             if withWeight:
-                return [(jiaba_rapid.posseg.pair(w, f), weight) for w, f, weight in result]
-            return [jiaba_rapid.posseg.pair(w, f) for w, f, weight in result]
+                return [(jieba_rapid.posseg.pair(w, f), weight) for w, f, weight in result]
+            return [jieba_rapid.posseg.pair(w, f) for w, f, weight in result]
         if withWeight:
             return [(w, weight) for w, f, weight in result]
         return [w for w, f, weight in result]
@@ -129,7 +129,7 @@ class TFIDF(KeywordExtractor):
         """
         fast = (
             isinstance(self.tokenizer, jieba.Tokenizer)
-            and isinstance(self.postokenizer, jiaba_rapid.posseg.POSTokenizer)
+            and isinstance(self.postokenizer, jieba_rapid.posseg.POSTokenizer)
             and self.idf_loader._store is not None
             and isinstance(self.idf_freq, IdfMapping)
         )
@@ -170,9 +170,9 @@ class TFIDF(KeywordExtractor):
             return tags
 
 
-def jiaba_rapid_re_han_default():
+def jieba_rapid_re_han_default():
     return jieba.re_han_default
 
 
-def jiaba_rapid_re_han_internal():
-    return jiaba_rapid.posseg.re_han_internal
+def jieba_rapid_re_han_internal():
+    return jieba_rapid.posseg.re_han_internal

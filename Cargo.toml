@@ -1,14 +1,14 @@
 [package]
-name = "jiaba-rapid"
+name = "jieba-rapid"
 version = "0.0.4"
 edition = "2021"
 description = "High performance Chinese word segmentation with a Rust core"
 license = "MIT"
 authors = ["洛卡"]
-homepage = "https://github.com/tao-lk/jiaba-rapid"
-repository = "https://github.com/tao-lk/jiaba-rapid"
+homepage = "https://github.com/tao-lk/jieba-rapid"
+repository = "https://github.com/tao-lk/jieba-rapid"
 readme = "README.md"
-include = ["src/**/*", "jiaba_rapid/assets/*.bin", "Cargo.toml"]
+include = ["src/**/*", "jieba_rapid/assets/*.bin", "Cargo.toml"]
 
 [lib]
 name = "_core"

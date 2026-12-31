@@ -249,7 +249,7 @@ class Tokenizer(object):
         if use_paddle and is_paddle_installed:
             if sentence is None or len(sentence) == 0:
                 return
-            import jiaba_rapid.lac_small.predict as predict
+            import jieba_rapid.lac_small.predict as predict
             results = predict.get_sent(sentence)
             for sent in results:
                 if sent is None:
@@ -279,7 +279,7 @@ class Tokenizer(object):
         if use_paddle and is_paddle_installed:
             if sentence is None or len(sentence) == 0:
                 return []
-            import jiaba_rapid.lac_small.predict as predict
+            import jieba_rapid.lac_small.predict as predict
             results = predict.get_sent(sentence)
             return [sent for sent in results if sent is not None]
         if re_han_default.search(sentence):

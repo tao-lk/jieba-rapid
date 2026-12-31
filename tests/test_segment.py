@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import pytest
 
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 
 
 def test_lcut_accurate_and_hmm():
@@ -99,7 +99,7 @@ def test_tokenize_requires_text():
 
 
 def test_finalseg_cut_and_force_split():
-    from jiaba_rapid import finalseg
+    from jieba_rapid import finalseg
     assert list(finalseg.cut("他来到了网易杭研大厦")) == ["他来", "到", "了", "网易", "杭", "研大厦"]
     assert list(finalseg.cut("abc 3.14% xyz")) == ["abc", " ", "3.14%", " ", "xyz"]
     start_p, trans_p, emit_p = finalseg.load_model()
@@ -110,7 +110,7 @@ def test_finalseg_cut_and_force_split():
 
 
 def test_force_split_words():
-    from jiaba_rapid import finalseg
+    from jieba_rapid import finalseg
     tokenizer = jieba.Tokenizer()
     try:
         finalseg.add_force_split("杭研")

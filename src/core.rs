@@ -14,7 +14,7 @@ pub struct DictInner {
     pub trie: RwLock<Trie>,
 }
 
-#[pyclass(module = "jiaba_rapid._core")]
+#[pyclass(module = "jieba_rapid._core")]
 pub struct TokenizerCore {
     pub inner: Arc<DictInner>,
     token_cache: RwLock<FxHashMap<Box<str>, Py<PyString>>>,
@@ -202,7 +202,7 @@ pub fn finalseg_cut_py(sentence: &str, force: Option<Vec<String>>) -> Vec<String
     finalseg_cut(sentence, force)
 }
 
-#[pyclass(module = "jiaba_rapid._core")]
+#[pyclass(module = "jieba_rapid._core")]
 pub struct IdfStore {
     pub inner: RwLock<IdfModel>,
 }

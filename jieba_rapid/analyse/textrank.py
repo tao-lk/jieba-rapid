@@ -4,7 +4,7 @@ import sys
 from operator import itemgetter
 from collections import defaultdict
 
-import jiaba_rapid.posseg
+import jieba_rapid.posseg
 from .tfidf import KeywordExtractor
 from .. import _core
 from .._compat import *
@@ -54,7 +54,7 @@ class UndirectWeightedGraph:
 class TextRank(KeywordExtractor):
 
     def __init__(self):
-        self.tokenizer = self.postokenizer = jiaba_rapid.posseg.dt
+        self.tokenizer = self.postokenizer = jieba_rapid.posseg.dt
         self.stop_words = self.STOP_WORDS.copy()
         self.pos_filt = frozenset(('ns', 'n', 'vn', 'v'))
         self.span = 5
@@ -67,7 +67,7 @@ class TextRank(KeywordExtractor):
         if not isinstance(sentence, str):
             sentence = strdecode(sentence)
         self.tokenizer.makesure_userdict_loaded()
-        if jiaba_rapid.posseg.re_han_internal.search(sentence):
+        if jieba_rapid.posseg.re_han_internal.search(sentence):
             self.tokenizer.tokenizer.check_initialized()
         allow_list = list(allowPOS) if allowPOS else []
         result = _core.textrank_extract(
@@ -80,9 +80,9 @@ class TextRank(KeywordExtractor):
         )
         if allow_list and withFlag:
             if withWeight:
-                tags = [(jiaba_rapid.posseg.pair(w, f), weight) for w, f, weight in result]
+                tags = [(jieba_rapid.posseg.pair(w, f), weight) for w, f, weight in result]
             else:
-                tags = [jiaba_rapid.posseg.pair(w, f) for w, f, weight in result]
+                tags = [jieba_rapid.posseg.pair(w, f) for w, f, weight in result]
         elif withWeight:
             tags = [(w, weight) for w, f, weight in result]
         else:
@@ -104,7 +104,7 @@ class TextRank(KeywordExtractor):
                         if False, return a list of words
         """
         self.pos_filt = frozenset(allowPOS)
-        if isinstance(self.tokenizer, jiaba_rapid.posseg.POSTokenizer):
+        if isinstance(self.tokenizer, jieba_rapid.posseg.POSTokenizer):
             return self._extract_fast(sentence, topK, withWeight, allowPOS, withFlag)
         g = UndirectWeightedGraph()
         cm = defaultdict(int)

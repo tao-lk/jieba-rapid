@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "jiaba-rapid"
+name = "jieba-rapid"
 version = "0.0.4"
 dependencies = [
  "pyo3",

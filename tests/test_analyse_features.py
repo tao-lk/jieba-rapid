@@ -3,10 +3,10 @@ import importlib.util
 
 import pytest
 
-import jiaba_rapid as jieba
-import jiaba_rapid.analyse as analyse
-from jiaba_rapid.analyse.textrank import TextRank, UndirectWeightedGraph
-from jiaba_rapid.analyse.tfidf import IDFLoader, KeywordExtractor, TFIDF
+import jieba_rapid as jieba
+import jieba_rapid.analyse as analyse
+from jieba_rapid.analyse.textrank import TextRank, UndirectWeightedGraph
+from jieba_rapid.analyse.tfidf import IDFLoader, KeywordExtractor, TFIDF
 
 
 TEXT = (
@@ -189,7 +189,7 @@ def test_textrank_custom_stop_words_and_user_dictionary(tmp_path):
         assert word in ranker.textrank(word + "是重要的任务", topK=None, allowPOS=("nz", "n", "v"))
     finally:
         tokenizer.del_word(word)
-        from jiaba_rapid import finalseg
+        from jieba_rapid import finalseg
         finalseg.Force_Split_Words.discard(word)
 
 

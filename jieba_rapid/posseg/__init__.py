@@ -3,7 +3,7 @@ from __future__ import absolute_import, unicode_literals
 
 import re
 
-import jiaba_rapid as jieba
+import jieba_rapid as jieba
 from .. import _core
 from .. import _models
 from .viterbi import viterbi
@@ -240,7 +240,7 @@ def cut(sentence, HMM=True, use_paddle=False):
     if use_paddle and is_paddle_installed:
         if sentence is None or sentence == "" or sentence == u"":
             return
-        import jiaba_rapid.lac_small.predict as predict
+        import jieba_rapid.lac_small.predict as predict
         sents, tags = predict.get_result(strdecode(sentence))
         for i, sent in enumerate(sents):
             if sent is None or tags[i] is None:

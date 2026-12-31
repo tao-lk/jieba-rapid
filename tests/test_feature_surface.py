@@ -8,9 +8,9 @@ import sys
 
 import pytest
 
-import jiaba_rapid as jieba
-import jiaba_rapid.finalseg as finalseg
-import jiaba_rapid.posseg as pseg
+import jieba_rapid as jieba
+import jieba_rapid.finalseg as finalseg
+import jieba_rapid.posseg as pseg
 
 REPO_ROOT = str(pathlib.Path(__file__).resolve().parents[1])
 
@@ -188,7 +188,7 @@ def test_cli_stdin_pos_default_delimiter_and_quiet(tmp_path):
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = REPO_ROOT + os.pathsep + env.get("PYTHONPATH", "")
     result = subprocess.run(
-        [sys.executable, "-m", "jiaba_rapid", "-q", "-p"],
+        [sys.executable, "-m", "jieba_rapid", "-q", "-p"],
         input="我来到北京清华大学\n",
         capture_output=True,
         text=True,

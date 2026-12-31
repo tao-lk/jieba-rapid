@@ -3,7 +3,7 @@ requires = ["maturin>=1.5,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "jiaba-rapid"
+name = "jieba-rapid"
 version = "0.0.4"
 description = "对jieba中文文本处理库进行Rust底层重构的高性能实现，接口、调用与默认行为保持完全一致。"
 readme = "README.md"
@@ -33,19 +33,19 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tao-lk/jiaba-rapid"
-Repository = "https://github.com/tao-lk/jiaba-rapid"
-Issues = "https://github.com/tao-lk/jiaba-rapid/issues"
+Homepage = "https://github.com/tao-lk/jieba-rapid"
+Repository = "https://github.com/tao-lk/jieba-rapid"
+Issues = "https://github.com/tao-lk/jieba-rapid/issues"
 
 [project.scripts]
-jiaba-rapid = "jiaba_rapid.__main__:main"
+jieba-rapid = "jieba_rapid.__main__:main"
 
 [tool.maturin]
 python-source = "."
-module-name = "jiaba_rapid._core"
+module-name = "jieba_rapid._core"
 features = ["pyo3/extension-module"]
 include = [
-    "jiaba_rapid/assets/*.bin",
+    "jieba_rapid/assets/*.bin",
 ]
 
 [tool.pytest.ini_options]
