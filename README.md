@@ -18,10 +18,6 @@
 
 默认路径的核心分词、前缀词典、DAG与动态规划、未登录词识别、词性标注、TF-IDF与TextRank关键词抽取全部由Rust实现，Python层保留与jieba一致的接口外壳。自定义分词器时保留与jieba兼容的回退实现。项目运行时不依赖第三方Python库，使用PyO3 abi3构建，从Python3.8起兼容后续所有新版解释器。
 
-- 作者：洛卡
-- 许可证：MIT
-- 项目主页：<https://github.com/tao-lk/jieba-rapid>
-
 ## 目录
 
 - [特性](#特性)
