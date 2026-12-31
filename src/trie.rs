@@ -103,12 +103,255 @@ impl FastTransitions {
 const ROOT_SLOTS: usize = 65536;
 const NO_CHILD: u32 = u32::MAX;
 
+const FAST_CHAR_MIN: u32 = 0x4E00;
+const FAST_CHAR_MAX: u32 = 0x9FD5;
+const FAST_HAN_SLOTS: usize = (FAST_CHAR_MAX - FAST_CHAR_MIN + 1) as usize;
+const FAST_ASCII_SLOTS: usize = 128;
+const FAST_ROOT_SLOTS: usize = FAST_HAN_SLOTS + FAST_ASCII_SLOTS;
+
+const ROOT_FLAG_PREFIX: u32 = 1;
+const ROOT_FLAG_WORD: u32 = 2;
+const ROOT_FLAG_CHILDREN: u32 = 4;
+
+const SLOT_VALID: u64 = 1 << 63;
+const SLOT_KEY_MASK: u64 = (1 << 35) - 1;
+const SLOT_CHILD_SHIFT: u64 = 35;
+const SLOT_FLAG_CHILDREN: u64 = 1 << 54;
+const SLOT_FLAG_WORD: u64 = 1 << 55;
+const MAX_FAST_NODE: usize = 1 << 19;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FastRootEntry {
+    word_log: f64,
+    child: u32,
+    flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FastD2Slot {
+    meta: u64,
+    word_log: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FastD2BuildEntry {
+    meta: u64,
+    word_log: f64,
+}
+
+#[inline]
+fn fast_root_index(ch: u32) -> Option<usize> {
+    if ch < FAST_ASCII_SLOTS as u32 {
+        Some(FAST_HAN_SLOTS + ch as usize)
+    } else if (FAST_CHAR_MIN..=FAST_CHAR_MAX).contains(&ch) {
+        Some((ch - FAST_CHAR_MIN) as usize)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn d2_hash_slot(key: u64, mask: usize) -> usize {
+    let h = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    ((h >> 32) as usize) & mask
+}
+
+static NEXT_FAST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+struct FastWordIndex {
+    id: u64,
+    root: Vec<FastRootEntry>,
+    d2: Vec<FastD2Slot>,
+    d2_mask: usize,
+}
+
+pub(crate) const D2_CACHE_SIZE: usize = 4096;
+pub(crate) struct D2CacheState {
+    owner: u64,
+    slots: [FastD2Slot; D2_CACHE_SIZE],
+}
+pub(crate) type D2CachePtr = *mut D2CacheState;
+const D2_NEG_FLAG: u64 = 1 << 62;
+
+thread_local! {
+    static D2_CACHE: std::cell::UnsafeCell<D2CacheState> = const {
+        std::cell::UnsafeCell::new(D2CacheState {
+            owner: 0,
+            slots: [FastD2Slot { meta: 0, word_log: 0.0 }; D2_CACHE_SIZE],
+        })
+    };
+}
+
+#[inline]
+fn d2_cache_slot(key: u64) -> usize {
+    let h = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    ((h >> 32) as usize) & (D2_CACHE_SIZE - 1)
+}
+
+impl FastWordIndex {
+    #[inline]
+    fn d2_get_cached(
+        &self,
+        parent: u32,
+        ch: u32,
+        cache: &mut [FastD2Slot; D2_CACHE_SIZE],
+    ) -> Option<FastD2Slot> {
+        let key = ((parent as u64) << 16) | ch as u64;
+        let idx = d2_cache_slot(key);
+        let cached = unsafe { *cache.get_unchecked(idx) };
+        if (cached.meta & SLOT_KEY_MASK) == key {
+            if (cached.meta & D2_NEG_FLAG) != 0 {
+                return None;
+            }
+            if (cached.meta & SLOT_VALID) != 0 {
+                return Some(cached);
+            }
+        }
+        let result = self.d2_get(parent, ch);
+        let entry = match result {
+            Some(slot) => slot,
+            None => FastD2Slot {
+                meta: D2_NEG_FLAG | key,
+                word_log: 0.0,
+            },
+        };
+        unsafe {
+            *cache.get_unchecked_mut(idx) = entry;
+        }
+        result
+    }
+
+    #[inline]
+    fn d2_lookup(
+        &self,
+        parent: u32,
+        ch: u32,
+        cache: Option<D2CachePtr>,
+    ) -> Option<FastD2Slot> {
+        match cache {
+            Some(ptr) => {
+                let state = unsafe { &mut *ptr };
+                self.d2_get_cached(parent, ch, &mut state.slots)
+            }
+            None => self.d2_get(parent, ch),
+        }
+    }
+}
+
+impl FastWordIndex {
+    fn build(nodes: &[Node], edges: &[Edge]) -> Option<Self> {
+        if nodes.len() >= MAX_FAST_NODE {
+            return None;
+        }
+        let mut root = vec![FastRootEntry::default(); FAST_ROOT_SLOTS];
+        let mut entries: Vec<FastD2BuildEntry> = Vec::new();
+        let root_node = nodes.first()?;
+        let root_start = root_node.first_edge as usize;
+        let root_end = root_start + root_node.edge_count as usize;
+        for edge in &edges[root_start..root_end] {
+            let Some(slot) = fast_root_index(edge.ch) else {
+                continue;
+            };
+            let child = edge.child;
+            let node = &nodes[child as usize];
+            if !node.present {
+                continue;
+            }
+            let mut info = FastRootEntry {
+                word_log: 0.0,
+                child,
+                flags: ROOT_FLAG_PREFIX,
+            };
+            if node.freq != 0 {
+                info.word_log = node.log_freq;
+                info.flags |= ROOT_FLAG_WORD;
+            }
+            let child_count = node.edge_count as usize;
+            if child_count > 0 {
+                info.flags |= ROOT_FLAG_CHILDREN;
+                let start = node.first_edge as usize;
+                for edge2 in &edges[start..start + child_count] {
+                    if edge2.ch > 0xFFFF {
+                        continue;
+                    }
+                    let target = &nodes[edge2.child as usize];
+                    if !target.present {
+                        continue;
+                    }
+                    let key = ((child as u64) << 16) | edge2.ch as u64;
+                    let mut meta = SLOT_VALID | key | ((edge2.child as u64) << SLOT_CHILD_SHIFT);
+                    let mut word_log = 0.0f64;
+                    if target.freq != 0 {
+                        meta |= SLOT_FLAG_WORD;
+                        word_log = target.log_freq;
+                    }
+                    if target.edge_count > 0 {
+                        meta |= SLOT_FLAG_CHILDREN;
+                    }
+                    entries.push(FastD2BuildEntry { meta, word_log });
+                }
+            }
+            root[slot] = info;
+        }
+        let cap = (entries.len().saturating_mul(4))
+            .checked_next_power_of_two()
+            .unwrap_or(16)
+            .max(16);
+        let mask = cap - 1;
+        let mut d2 = vec![FastD2Slot::default(); cap];
+        entries.sort_unstable_by(|a, b| {
+            b.word_log
+                .partial_cmp(&a.word_log)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for entry in entries {
+            let key = entry.meta & SLOT_KEY_MASK;
+            let mut idx = d2_hash_slot(key, mask);
+            loop {
+                let slot = &mut d2[idx];
+                if slot.meta == 0 {
+                    slot.meta = entry.meta;
+                    slot.word_log = entry.word_log;
+                    break;
+                }
+                idx = (idx + 1) & mask;
+            }
+        }
+        Some(FastWordIndex {
+            id: NEXT_FAST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            root,
+            d2,
+            d2_mask: mask,
+        })
+    }
+
+    #[inline]
+    fn d2_get(&self, parent: u32, ch: u32) -> Option<FastD2Slot> {
+        let key = ((parent as u64) << 16) | ch as u64;
+        let mut idx = d2_hash_slot(key, self.d2_mask);
+        loop {
+            let slot = unsafe { *self.d2.get_unchecked(idx) };
+            if slot.meta == 0 {
+                return None;
+            }
+            if (slot.meta & SLOT_KEY_MASK) == key {
+                return Some(slot);
+            }
+            idx = (idx + 1) & self.d2_mask;
+        }
+    }
+}
+
 pub struct Trie {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     extra: FxHashMap<u64, u32>,
     root_map: Vec<u32>,
     fast: Option<FastTransitions>,
+    fast_words: Option<FastWordIndex>,
     pub total: i64,
     log_total: f64,
     present_count: u32,
@@ -134,6 +377,7 @@ impl Trie {
             extra: FxHashMap::default(),
             root_map: vec![NO_CHILD; ROOT_SLOTS],
             fast: None,
+            fast_words: None,
             total: 0,
             log_total: f64::NEG_INFINITY,
             present_count: 0,
@@ -246,6 +490,7 @@ impl Trie {
             }
         }
         trie.fast = FastTransitions::build(&trie.nodes, &trie.edges);
+        trie.fast_words = FastWordIndex::build(&trie.nodes, &trie.edges);
         trie
     }
 
@@ -358,6 +603,7 @@ impl Trie {
             return (c, false);
         }
         self.fast = None;
+        self.fast_words = None;
         let next = self.nodes.len() as u32;
         self.nodes.push(Node::empty());
         self.nodes[node as usize].mask |= mask_bit(ch);
@@ -391,7 +637,49 @@ impl Trie {
     }
 
     #[inline]
-    pub(crate) fn is_truthy_slice(&self, chars: &[char]) -> bool {
+    pub(crate) fn is_truthy_slice(&self, chars: &[char], cache: Option<D2CachePtr>) -> bool {
+        let len = chars.len();
+        if len == 0 {
+            return false;
+        }
+        let ch0 = chars[0] as u32;
+        if let Some(fw) = &self.fast_words {
+            if let Some(idx) = fast_root_index(ch0) {
+                let root = unsafe { *fw.root.get_unchecked(idx) };
+                if (root.flags & ROOT_FLAG_PREFIX) == 0 {
+                    return false;
+                }
+                if len == 1 {
+                    return (root.flags & ROOT_FLAG_WORD) != 0;
+                }
+                let ch1 = chars[1] as u32;
+                if ch1 <= 0xFFFF {
+                    if (root.flags & ROOT_FLAG_CHILDREN) == 0 {
+                        return false;
+                    }
+                    let slot = match fw.d2_lookup(root.child, ch1, cache) {
+                        Some(s) => s,
+                        None => return false,
+                    };
+                    if len == 2 {
+                        return (slot.meta & SLOT_FLAG_WORD) != 0;
+                    }
+                    if (slot.meta & SLOT_FLAG_CHILDREN) == 0 {
+                        return false;
+                    }
+                    let mut cur = ((slot.meta >> SLOT_CHILD_SHIFT)
+                        & ((1u64 << 19) - 1)) as u32;
+                    for &ch in &chars[2..] {
+                        match self.child(cur, ch as u32) {
+                            Some(c) => cur = c,
+                            None => return false,
+                        }
+                    }
+                    let node = unsafe { self.nodes.get_unchecked(cur as usize) };
+                    return node.present && node.freq != 0;
+                }
+            }
+        }
         let mut cur: u32 = 0;
         for &ch in chars {
             match self.child(cur, ch as u32) {
@@ -404,7 +692,23 @@ impl Trie {
     }
 
     #[inline]
-    pub(crate) fn is_truthy_two(&self, a: u32, b: u32) -> bool {
+    pub(crate) fn is_truthy_two(&self, a: u32, b: u32, cache: Option<D2CachePtr>) -> bool {
+        if let Some(fw) = &self.fast_words {
+            if let Some(idx) = fast_root_index(a) {
+                let root = unsafe { *fw.root.get_unchecked(idx) };
+                if (root.flags & (ROOT_FLAG_PREFIX | ROOT_FLAG_CHILDREN))
+                    != (ROOT_FLAG_PREFIX | ROOT_FLAG_CHILDREN)
+                {
+                    return false;
+                }
+                if b <= 0xFFFF {
+                    return match fw.d2_lookup(root.child, b, cache) {
+                        Some(slot) => (slot.meta & SLOT_FLAG_WORD) != 0,
+                        None => false,
+                    };
+                }
+            }
+        }
         let mut cur: u32 = 0;
         match self.child(cur, a) {
             Some(c) => cur = c,
@@ -452,6 +756,7 @@ impl Trie {
         node.log_freq = log_weight(freq);
         self.total += freq;
         self.log_total = (self.total as f64).ln();
+        self.fast_words = None;
     }
 
     pub fn set_raw(&mut self, word: &str, freq: i64) {
@@ -463,6 +768,7 @@ impl Trie {
             }
             root.freq = freq;
             root.log_freq = log_weight(freq);
+            self.fast_words = None;
             return;
         }
         let mut cur: u32 = 0;
@@ -477,6 +783,7 @@ impl Trie {
         }
         node.freq = freq;
         node.log_freq = log_weight(freq);
+        self.fast_words = None;
     }
 
     pub fn del_raw(&mut self, word: &str) -> bool {
@@ -487,6 +794,7 @@ impl Trie {
                 node.freq = 0;
                 node.log_freq = 0.0;
                 self.present_count -= 1;
+                self.fast_words = None;
                 return true;
             }
         }
@@ -550,7 +858,21 @@ impl Trie {
         let mut next = Vec::new();
         let mut score = Vec::new();
         self.best_path_into(chars, log_total, &mut next, &mut score);
+        next.truncate(chars.len());
         next
+    }
+
+    pub(crate) fn acquire_d2_cache(&self) -> Option<D2CachePtr> {
+        let fw = self.fast_words.as_ref()?;
+        let state_ptr = D2_CACHE.with(|cache_cell| cache_cell.get());
+        let cache_state: &mut D2CacheState = unsafe { &mut *state_ptr };
+        if cache_state.owner != fw.id {
+            cache_state.owner = fw.id;
+            for entry in cache_state.slots.iter_mut() {
+                *entry = FastD2Slot::default();
+            }
+        }
+        Some(state_ptr)
     }
 
     pub fn best_path_into(
@@ -560,11 +882,157 @@ impl Trie {
         next: &mut Vec<usize>,
         score: &mut Vec<f64>,
     ) {
+        let cache = self.acquire_d2_cache();
+        self.best_path_into_cached(chars, log_total, next, score, cache);
+    }
+
+    pub(crate) fn best_path_into_cached(
+        &self,
+        chars: &[char],
+        log_total: f64,
+        next: &mut Vec<usize>,
+        score: &mut Vec<f64>,
+        cache: Option<D2CachePtr>,
+    ) {
         let n = chars.len();
-        next.clear();
-        next.resize(n, 0usize);
-        score.clear();
-        score.resize(n + 1, 0.0f64);
+        if next.len() < n {
+            next.resize(n, 0usize);
+        }
+        if score.len() < n + 1 {
+            score.resize(n + 1, 0.0f64);
+        }
+        unsafe {
+            *score.get_unchecked_mut(n) = 0.0f64;
+        }
+        if let Some(fw) = &self.fast_words {
+            let cache_state: &mut D2CacheState = match cache {
+                Some(ptr) => unsafe { &mut *ptr },
+                None => unreachable!(),
+            };
+            let d2_cache = &mut cache_state.slots;
+            for k in (0..n).rev() {
+                let mut found = false;
+                let mut best_score = f64::NEG_INFINITY;
+                let mut best_end = k;
+                let ch0 = chars[k] as u32;
+                if let Some(root_idx) = fast_root_index(ch0) {
+                    let root = unsafe { *fw.root.get_unchecked(root_idx) };
+                    if (root.flags & ROOT_FLAG_PREFIX) != 0 {
+                        if (root.flags & ROOT_FLAG_WORD) != 0 {
+                            let cand =
+                                root.word_log - log_total + unsafe { *score.get_unchecked(k + 1) };
+                            if !found || cand >= best_score {
+                                found = true;
+                                best_score = cand;
+                                best_end = k;
+                            }
+                        }
+                        if k + 1 < n && (root.flags & ROOT_FLAG_CHILDREN) != 0 {
+                            let ch1 = chars[k + 1] as u32;
+                            if ch1 <= 0xFFFF {
+                                if let Some(slot) = fw.d2_get_cached(root.child, ch1, d2_cache) {
+                                    let j = k + 1;
+                                    if (slot.meta & SLOT_FLAG_WORD) != 0 {
+                                        let cand = slot.word_log - log_total
+                                            + unsafe { *score.get_unchecked(j + 1) };
+                                        if !found || cand >= best_score {
+                                            found = true;
+                                            best_score = cand;
+                                            best_end = j;
+                                        }
+                                    }
+                                    if (slot.meta & SLOT_FLAG_CHILDREN) != 0 && j + 1 < n {
+                                        let mut cur = ((slot.meta >> SLOT_CHILD_SHIFT)
+                                            & ((1u64 << 19) - 1)) as u32;
+                                        for jj in j + 1..n {
+                                            match self.child(cur, chars[jj] as u32) {
+                                                Some(c) => {
+                                                    cur = c;
+                                                    let node = unsafe {
+                                                        self.nodes.get_unchecked(c as usize)
+                                                    };
+                                                    if !node.present {
+                                                        break;
+                                                    }
+                                                    if node.freq != 0 {
+                                                        let cand = node.log_freq - log_total
+                                                            + unsafe {
+                                                                *score.get_unchecked(jj + 1)
+                                                            };
+                                                        if !found || cand >= best_score {
+                                                            found = true;
+                                                            best_score = cand;
+                                                            best_end = jj;
+                                                        }
+                                                    }
+                                                }
+                                                None => break,
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                let mut cur = root.child;
+                                for jj in k + 1..n {
+                                    match self.child(cur, chars[jj] as u32) {
+                                        Some(c) => {
+                                            cur = c;
+                                            let node =
+                                                unsafe { self.nodes.get_unchecked(c as usize) };
+                                            if !node.present {
+                                                break;
+                                            }
+                                            if node.freq != 0 {
+                                                let cand = node.log_freq - log_total
+                                                    + unsafe { *score.get_unchecked(jj + 1) };
+                                                if !found || cand >= best_score {
+                                                    found = true;
+                                                    best_score = cand;
+                                                    best_end = jj;
+                                                }
+                                            }
+                                        }
+                                        None => break,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let mut cur: u32 = 0;
+                    for j in k..n {
+                        match self.child(cur, chars[j] as u32) {
+                            Some(c) => {
+                                cur = c;
+                                let node = unsafe { self.nodes.get_unchecked(c as usize) };
+                                if !node.present {
+                                    break;
+                                }
+                                if node.freq != 0 {
+                                    let cand = node.log_freq - log_total
+                                        + unsafe { *score.get_unchecked(j + 1) };
+                                    if !found || cand >= best_score {
+                                        found = true;
+                                        best_score = cand;
+                                        best_end = j;
+                                    }
+                                }
+                            }
+                            None => break,
+                        }
+                    }
+                }
+                if !found {
+                    best_score = -log_total + unsafe { *score.get_unchecked(k + 1) };
+                    best_end = k;
+                }
+                unsafe {
+                    *score.get_unchecked_mut(k) = best_score;
+                    *next.get_unchecked_mut(k) = best_end + 1;
+                }
+            }
+            return;
+        }
         for k in (0..n).rev() {
             let mut cur: u32 = 0;
             let mut found = false;
@@ -581,7 +1049,7 @@ impl Trie {
                         if node.freq != 0 {
                             let cand =
                                 node.log_freq - log_total + unsafe { *score.get_unchecked(j + 1) };
-                            if !found || cand > best_score || (cand == best_score && j > best_end) {
+                            if !found || cand >= best_score {
                                 found = true;
                                 best_score = cand;
                                 best_end = j;

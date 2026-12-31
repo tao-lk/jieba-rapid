@@ -28,18 +28,11 @@ def enable_paddle():
         import onnxruntime  # noqa: F401
         import numpy  # noqa: F401
     except ImportError:
-        default_logger.debug(
-            "ONNX Runtime is unavailable, now back to the built-in segmentation engine."
-        )
         return
     try:
         import jieba_rapid.lac_small.predict as predict  # noqa: F401
     except Exception:
-        default_logger.debug(
-            "Local lexical model is unavailable, now back to the built-in segmentation engine."
-        )
         return
-    default_logger.debug("Local lexical analyzer enabled successfully......")
     check_paddle_install['is_paddle_installed'] = True
 
 

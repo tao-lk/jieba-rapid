@@ -1,5 +1,5 @@
 use crate::model::finalseg_model;
-use crate::trie::Trie;
+use crate::trie::{D2CachePtr, Trie};
 use rustc_hash::FxHashSet;
 use std::cell::RefCell;
 
@@ -14,6 +14,14 @@ pub fn is_han(c: char) -> bool {
 #[inline]
 pub fn is_ascii_alnum(c: char) -> bool {
     c.is_ascii_alphanumeric()
+}
+
+#[inline]
+fn utf8_3_char(bytes: &[u8], i: usize) -> char {
+    let u = (((bytes[i] & 0x0F) as u32) << 12)
+        | (((bytes[i + 1] & 0x3F) as u32) << 6)
+        | ((bytes[i + 2] & 0x3F) as u32);
+    unsafe { char::from_u32_unchecked(u) }
 }
 
 #[inline]
@@ -397,6 +405,23 @@ pub fn finalseg_cut_han_block_ranges(
     out: &mut Vec<TokenRange>,
     sc: &mut HmmScratch,
 ) {
+    let mut it = blk.chars();
+    let first = match it.next() {
+        Some(c) => c,
+        None => return,
+    };
+    match it.next() {
+        None => {
+            out.push((base, base + first.len_utf8()));
+            return;
+        }
+        Some(second) => {
+            if it.next().is_none() && is_han(first) && is_han(second) {
+                finalseg_cut_two_han_ranges(blk, &[first, second], base, force, out);
+                return;
+            }
+        }
+    }
     sc.chars.clear();
     sc.offs.clear();
     for (b, ch) in blk.char_indices() {
@@ -470,6 +495,98 @@ fn finalseg_cut_two_han_ranges(
     }
     if nexti < 2 {
         push_force_range(buf, offs[nexti], offs[2], base, force, out);
+    }
+}
+
+fn emit_finalseg_skip_ranges(blk: &str, base: usize, out: &mut Vec<TokenRange>) {
+    let bytes = blk.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    let mut seg_start = 0usize;
+    while i < n {
+        if bytes[i].is_ascii_alphanumeric() {
+            let start = i;
+            i += 1;
+            while i < n && bytes[i].is_ascii_alphanumeric() {
+                i += 1;
+            }
+            if i + 1 < n && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+                i += 1;
+                while i < n && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            if i < n && bytes[i] == b'%' {
+                i += 1;
+            }
+            if seg_start < start {
+                out.push((base + seg_start, base + start));
+            }
+            out.push((base + start, base + i));
+            seg_start = i;
+        } else {
+            let b = bytes[i];
+            let len = if b < 0x80 {
+                1
+            } else if b >> 5 == 0b110 {
+                2
+            } else if b >> 4 == 0b1110 {
+                3
+            } else {
+                4
+            };
+            i += len;
+        }
+    }
+    if seg_start < n {
+        out.push((base + seg_start, base + n));
+    }
+}
+
+pub fn finalseg_cut_range_into(
+    blk: &str,
+    base: usize,
+    force: &FxHashSet<String>,
+    out: &mut Vec<TokenRange>,
+    sc: &mut HmmScratch,
+) {
+    if blk.is_empty() {
+        return;
+    }
+    let n = blk.len();
+    let mut cur_kind: Option<bool> = None;
+    let mut part_start = 0usize;
+    for (i, ch) in blk.char_indices() {
+        let kind = is_han(ch);
+        match cur_kind {
+            None => {
+                cur_kind = Some(kind);
+                part_start = i;
+            }
+            Some(prev) if prev != kind => {
+                if prev {
+                    finalseg_cut_han_block_ranges(
+                        &blk[part_start..i],
+                        base + part_start,
+                        force,
+                        out,
+                        sc,
+                    );
+                } else {
+                    emit_finalseg_skip_ranges(&blk[part_start..i], base + part_start, out);
+                }
+                part_start = i;
+                cur_kind = Some(kind);
+            }
+            _ => {}
+        }
+    }
+    if part_start < n {
+        if cur_kind == Some(true) {
+            finalseg_cut_han_block_ranges(&blk[part_start..], base + part_start, force, out, sc);
+        } else {
+            emit_finalseg_skip_ranges(&blk[part_start..], base + part_start, out);
+        }
     }
 }
 
@@ -805,11 +922,13 @@ impl Trie {
         sc: &mut CutScratch,
     ) {
         if !sentence.is_empty() {
-            out.reserve(sentence.len() / 3 + 8);
+            out.reserve(sentence.len() / 3 + 16);
         }
         let mut cur_kind: Option<bool> = None;
         let mut blk_start = 0usize;
+        let d2_cache = self.acquire_d2_cache();
         sc.chars.clear();
+        sc.offs.clear();
         for (i, ch) in sentence.char_indices() {
             let kind = is_han_top(ch);
             match cur_kind {
@@ -818,13 +937,15 @@ impl Trie {
                     blk_start = i;
                     if kind {
                         sc.chars.clear();
+                        sc.offs.clear();
                     }
                 }
                 Some(prev) if prev != kind => {
                     if blk_start < i {
                         if prev {
+                            sc.offs.push(i);
                             self.process_top_ranges(
-                                sentence, blk_start, i, cut_all, hmm, force, out, sc,
+                                sentence, blk_start, i, cut_all, hmm, force, out, sc, d2_cache,
                             );
                         } else {
                             emit_skip_range(&sentence[blk_start..i], blk_start, cut_all, out);
@@ -834,16 +955,19 @@ impl Trie {
                     cur_kind = Some(kind);
                     if kind {
                         sc.chars.clear();
+                        sc.offs.clear();
                     }
                 }
                 _ => {}
             }
             if kind {
                 sc.chars.push(ch);
+                sc.offs.push(i);
             }
         }
         if blk_start < sentence.len() {
             if cur_kind == Some(true) {
+                sc.offs.push(sentence.len());
                 self.process_top_ranges(
                     sentence,
                     blk_start,
@@ -853,6 +977,7 @@ impl Trie {
                     force,
                     out,
                     sc,
+                    d2_cache,
                 );
             } else {
                 emit_skip_range(&sentence[blk_start..], blk_start, cut_all, out);
@@ -871,44 +996,46 @@ impl Trie {
         force: &FxHashSet<String>,
         out: &mut Vec<TokenRange>,
         sc: &mut CutScratch,
+        d2_cache: Option<D2CachePtr>,
     ) {
         if cut_all {
-            self.cut_all_block_ranges(blk_start, blk_end, out, sc);
+            self.cut_all_block_ranges(out, sc);
         } else if hmm {
-            self.cut_accurate_block_ranges(sentence, blk_start, force, out, sc);
+            self.cut_accurate_block_ranges(sentence, force, out, sc, d2_cache);
         } else {
-            self.cut_no_hmm_block_ranges(blk_start, out, sc);
+            self.cut_no_hmm_block_ranges(out, sc, d2_cache);
         }
     }
 
     fn cut_accurate_block_ranges(
         &self,
         sentence: &str,
-        blk_start: usize,
         force: &FxHashSet<String>,
         out: &mut Vec<TokenRange>,
         sc: &mut CutScratch,
+        d2_cache: Option<D2CachePtr>,
     ) {
         let log_total = self.log_total();
-        self.best_path_into(&sc.chars, log_total, &mut sc.next, &mut sc.score);
+        self.best_path_into_cached(
+            &sc.chars,
+            log_total,
+            &mut sc.next,
+            &mut sc.score,
+            d2_cache,
+        );
         let n = sc.chars.len();
+        let chars = &sc.chars;
+        let next = &sc.next;
+        let offs = &sc.offs;
         let mut x = 0usize;
-        let mut pos = blk_start;
         let mut has_buf = false;
         let mut buf_start = 0usize;
         let mut buf_end = 0usize;
         let mut buf_cstart = 0usize;
         while x < n {
-            let y = sc.next[x];
-            let end_pos = if y == x + 1 {
-                pos + sc.chars[x].len_utf8()
-            } else {
-                let mut p = pos;
-                for &c in &sc.chars[x..y] {
-                    p += c.len_utf8();
-                }
-                p
-            };
+            let y = next[x];
+            let pos = offs[x];
+            let end_pos = offs[y];
             if y - x == 1 {
                 if !has_buf {
                     buf_start = pos;
@@ -918,20 +1045,39 @@ impl Trie {
                 buf_end = end_pos;
             } else {
                 if has_buf {
-                    let chars = &sc.chars[buf_cstart..x];
-                    let hmm = &mut sc.hmm;
-                    self.flush_hmm_buf_ranges(sentence, buf_start, buf_end, chars, force, out, hmm);
+                    let buf_len = x - buf_cstart;
+                    if buf_len == 1 {
+                        out.push((buf_start, buf_end));
+                    } else {
+                        let sub_chars = &chars[buf_cstart..x];
+                        let hmm = &mut sc.hmm;
+                        self.flush_hmm_buf_ranges(
+                            sentence,
+                            buf_start,
+                            buf_end,
+                            sub_chars,
+                            force,
+                            out,
+                            hmm,
+                            d2_cache,
+                        );
+                    }
                     has_buf = false;
                 }
                 out.push((pos, end_pos));
             }
-            pos = end_pos;
             x = y;
         }
         if has_buf {
-            let chars = &sc.chars[buf_cstart..n];
-            let hmm = &mut sc.hmm;
-            self.flush_hmm_buf_ranges(sentence, buf_start, buf_end, chars, force, out, hmm);
+            if n - buf_cstart == 1 {
+                out.push((buf_start, buf_end));
+            } else {
+                let sub_chars = &chars[buf_cstart..n];
+                let hmm = &mut sc.hmm;
+                self.flush_hmm_buf_ranges(
+                    sentence, buf_start, buf_end, sub_chars, force, out, hmm, d2_cache,
+                );
+            }
         }
     }
 
@@ -944,16 +1090,17 @@ impl Trie {
         force: &FxHashSet<String>,
         out: &mut Vec<TokenRange>,
         hmm: &mut HmmScratch,
+        d2_cache: Option<D2CachePtr>,
     ) {
         let buf = &sentence[start..end];
         if chars.len() == 1 {
             out.push((start, end));
-        } else if !self.is_truthy_slice(chars) {
+        } else if !self.is_truthy_slice(chars, d2_cache) {
             if chars.len() == 2 {
                 if is_han(chars[0]) && is_han(chars[1]) {
                     finalseg_cut_two_han_ranges(buf, chars, start, force, out);
                 } else {
-                    finalseg_cut_range(buf, start, force, out, hmm);
+                    finalseg_cut_range_into(buf, start, force, out, hmm);
                 }
             } else {
                 let mut all_han = true;
@@ -966,7 +1113,7 @@ impl Trie {
                 if all_han {
                     finalseg_cut_han_block_ranges(buf, start, force, out, hmm);
                 } else {
-                    finalseg_cut_range(buf, start, force, out, hmm);
+                    finalseg_cut_range_into(buf, start, force, out, hmm);
                 }
             }
         } else {
@@ -981,30 +1128,31 @@ impl Trie {
 
     fn cut_no_hmm_block_ranges(
         &self,
-        blk_start: usize,
         out: &mut Vec<TokenRange>,
         sc: &mut CutScratch,
+        d2_cache: Option<D2CachePtr>,
     ) {
         let log_total = self.log_total();
-        self.best_path_into(&sc.chars, log_total, &mut sc.next, &mut sc.score);
+        self.best_path_into_cached(
+            &sc.chars,
+            log_total,
+            &mut sc.next,
+            &mut sc.score,
+            d2_cache,
+        );
         let n = sc.chars.len();
+        let chars = &sc.chars;
+        let next = &sc.next;
+        let offs = &sc.offs;
         let mut x = 0usize;
-        let mut pos = blk_start;
         let mut has_buf = false;
         let mut buf_start = 0usize;
         let mut buf_end = 0usize;
         while x < n {
-            let y = sc.next[x];
-            let end_pos = if y == x + 1 {
-                pos + sc.chars[x].len_utf8()
-            } else {
-                let mut p = pos;
-                for &c in &sc.chars[x..y] {
-                    p += c.len_utf8();
-                }
-                p
-            };
-            if y - x == 1 && is_ascii_alnum(sc.chars[x]) {
+            let y = next[x];
+            let pos = offs[x];
+            let end_pos = offs[y];
+            if y - x == 1 && is_ascii_alnum(chars[x]) {
                 if !has_buf {
                     buf_start = pos;
                     has_buf = true;
@@ -1017,7 +1165,6 @@ impl Trie {
                 }
                 out.push((pos, end_pos));
             }
-            pos = end_pos;
             x = y;
         }
         if has_buf {
@@ -1027,18 +1174,9 @@ impl Trie {
 
     fn cut_all_block_ranges(
         &self,
-        blk_start: usize,
-        blk_end: usize,
         out: &mut Vec<TokenRange>,
         sc: &mut CutScratch,
     ) {
-        sc.offs.clear();
-        let mut b = blk_start;
-        for &c in &sc.chars {
-            sc.offs.push(b);
-            b += c.len_utf8();
-        }
-        sc.offs.push(blk_end);
         let n = sc.chars.len();
         let mut old_j: isize = -1;
         let mut eng_scan = false;
@@ -1097,8 +1235,75 @@ impl Trie {
             words.clear();
             self.cut_ranges_with_scratch(sentence, false, hmm, force, &mut words, &mut sc);
             let mut chars = std::mem::take(&mut sc.search_chars);
+            let d2_cache = self.acquire_d2_cache();
             for &(a, b) in &words {
-                let w = &sentence[a..b];
+                let bytes = unsafe { sentence.as_bytes().get_unchecked(a..b) };
+                let blen = bytes.len();
+                if blen < 3
+                    || (blen == 3 && bytes[0] >= 0xE0)
+                    || (blen == 6 && bytes[0] >= 0xE0 && bytes[3] >= 0xE0)
+                {
+                    out.push((a, b));
+                    continue;
+                }
+                if blen == 9
+                    && bytes[0] >= 0xE0
+                    && bytes[0] < 0xF0
+                    && bytes[3] >= 0xE0
+                    && bytes[3] < 0xF0
+                    && bytes[6] >= 0xE0
+                    && bytes[6] < 0xF0
+                {
+                    let c0 = utf8_3_char(bytes, 0);
+                    let c1 = utf8_3_char(bytes, 3);
+                    let c2 = utf8_3_char(bytes, 6);
+                    let p1 = a + 3;
+                    let p2 = a + 6;
+                    if self.is_truthy_two(c0 as u32, c1 as u32, d2_cache) {
+                        out.push((a, p2));
+                    }
+                    if self.is_truthy_two(c1 as u32, c2 as u32, d2_cache) {
+                        out.push((p1, b));
+                    }
+                    out.push((a, b));
+                    continue;
+                }
+                if blen == 12
+                    && bytes[0] >= 0xE0
+                    && bytes[0] < 0xF0
+                    && bytes[3] >= 0xE0
+                    && bytes[3] < 0xF0
+                    && bytes[6] >= 0xE0
+                    && bytes[6] < 0xF0
+                    && bytes[9] >= 0xE0
+                    && bytes[9] < 0xF0
+                {
+                    let c0 = utf8_3_char(bytes, 0);
+                    let c1 = utf8_3_char(bytes, 3);
+                    let c2 = utf8_3_char(bytes, 6);
+                    let c3 = utf8_3_char(bytes, 9);
+                    let p1 = a + 3;
+                    let p2 = a + 6;
+                    let p3 = a + 9;
+                    if self.is_truthy_two(c0 as u32, c1 as u32, d2_cache) {
+                        out.push((a, p2));
+                    }
+                    if self.is_truthy_two(c1 as u32, c2 as u32, d2_cache) {
+                        out.push((p1, p3));
+                    }
+                    if self.is_truthy_two(c2 as u32, c3 as u32, d2_cache) {
+                        out.push((p2, b));
+                    }
+                    if self.is_truthy_slice(&[c0, c1, c2], d2_cache) {
+                        out.push((a, p3));
+                    }
+                    if self.is_truthy_slice(&[c1, c2, c3], d2_cache) {
+                        out.push((p1, b));
+                    }
+                    out.push((a, b));
+                    continue;
+                }
+                let w = unsafe { sentence.get_unchecked(a..b) };
                 let mut it = w.chars();
                 let c0 = match it.next() {
                     Some(c) => c,
@@ -1125,10 +1330,10 @@ impl Trie {
                     None => {
                         let p1 = a + l0;
                         let p2 = p1 + l1;
-                        if self.is_truthy_two(c0 as u32, c1 as u32) {
+                        if self.is_truthy_two(c0 as u32, c1 as u32, d2_cache) {
                             out.push((a, p2));
                         }
-                        if self.is_truthy_two(c1 as u32, c2 as u32) {
+                        if self.is_truthy_two(c1 as u32, c2 as u32, d2_cache) {
                             out.push((p1, b));
                         }
                         out.push((a, b));
@@ -1141,19 +1346,19 @@ impl Trie {
                     let p1 = a + l0;
                     let p2 = p1 + l1;
                     let p3 = p2 + l2;
-                    if self.is_truthy_two(c0 as u32, c1 as u32) {
+                    if self.is_truthy_two(c0 as u32, c1 as u32, d2_cache) {
                         out.push((a, p2));
                     }
-                    if self.is_truthy_two(c1 as u32, c2 as u32) {
+                    if self.is_truthy_two(c1 as u32, c2 as u32, d2_cache) {
                         out.push((p1, p3));
                     }
-                    if self.is_truthy_two(c2 as u32, c3 as u32) {
+                    if self.is_truthy_two(c2 as u32, c3 as u32, d2_cache) {
                         out.push((p2, b));
                     }
-                    if self.is_truthy_slice(&[c0, c1, c2]) {
+                    if self.is_truthy_slice(&[c0, c1, c2], d2_cache) {
                         out.push((a, p3));
                     }
-                    if self.is_truthy_slice(&[c1, c2, c3]) {
+                    if self.is_truthy_slice(&[c1, c2, c3], d2_cache) {
                         out.push((p1, b));
                     }
                     out.push((a, b));
@@ -1178,13 +1383,13 @@ impl Trie {
                 sc.offs.push(b);
                 let n = chars.len();
                 for i in 0..n - 1 {
-                    if self.is_truthy_slice(&chars[i..i + 2]) {
+                    if self.is_truthy_slice(&chars[i..i + 2], d2_cache) {
                         out.push((sc.offs[i], sc.offs[i + 2]));
                     }
                 }
                 if n > 3 {
                     for i in 0..n - 2 {
-                        if self.is_truthy_slice(&chars[i..i + 3]) {
+                        if self.is_truthy_slice(&chars[i..i + 3], d2_cache) {
                             out.push((sc.offs[i], sc.offs[i + 3]));
                         }
                     }
