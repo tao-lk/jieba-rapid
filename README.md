@@ -12,9 +12,9 @@
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-PyO3%20abi3-f97316?logo=rust&logoColor=white" alt="Rust"></a>
 </p>
 
-`jieba-rapid`是对jieba中文文本处理库进行Rust底层重构的高性能实现，导入名为`jieba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
+`jieba-rapid`是对jieba中文文本处理库进行Rust底层重构的高性能实现，导入名为`jieba_rapid`，接口、调用方式与默认输出与jieba 0.42.1保持完全一致。长文本上的默认分词在Rust核心内部自动并发执行，可通过全局配置或单次参数显式禁用。
 
-项目覆盖jieba的完整公开能力，包括中文分词、全模式与搜索引擎模式、词性标注、未登录词识别、关键词与特征词抽取、自定义词典与用户词典、停用词与自定义IDF、Whoosh分词器集成、并行接口约定、Rust多线程并发批量接口和命令行工具，不只是单一的分词库。
+项目覆盖jieba的完整公开能力，包括中文分词、全模式与搜索引擎模式、词性标注、未登录词识别、关键词与特征词抽取、自定义词典与用户词典、停用词与自定义IDF、Whoosh分词器集成、并行接口约定、默认分词内部自动并发、Rust多线程并发批量接口和命令行工具，不只是单一的分词库。
 
 默认路径的核心分词、前缀词典、DAG与动态规划、未登录词识别、词性标注、TF-IDF与TextRank关键词抽取全部由Rust实现，Python层保留与jieba一致的接口外壳。自定义分词器时保留与jieba兼容的回退实现。项目运行时不依赖第三方Python库，使用PyO3 abi3构建，从Python3.8起兼容后续所有新版解释器。
 
@@ -23,7 +23,7 @@
 - [特性](#特性)
 - [安装](#安装)
 - [快速开始](#快速开始)
-- [批量并发调用](#批量并发调用)
+- [并发调用](#并发调用)
 - [搜索引擎模式的等价剪枝](#搜索引擎模式的等价剪枝)
 - [兼容范围](#兼容范围)
 - [性能](#性能)
@@ -40,6 +40,7 @@
 | 特征词抽取 | TF-IDF与TextRank双算法，支持自定义停用词、自定义IDF路径、词性过滤、权重输出与词性标记输出 |
 | 词典能力 | 自定义词典、用户词典、词频调整、动态增删词、强制拆分、词性加载 |
 | 模型与并行 | `Tokenizer`、`POSTokenizer`、`TFIDF`、`TextRank`、`enable_parallel`、`disable_parallel` |
+| 默认并发 | 默认`cut`、`lcut`、`cut_for_search`、`lcut_for_search`在长文本上自动按文本块并发，输出与串行一致，默认不显示进度条，可全局或单次禁用 |
 | 批量并发 | `cut_parallel`、`lcut_parallel`、传入分词模型、线程数`auto`与正整数、Rust原生进度条 |
 | 输入输出 | `tokenize`字符位置输出、字节输入解码、生成器惰性求值、空串与混合文本处理 |
 | 检索集成 | 提供`ChineseAnalyzer`，安装`whoosh`后可直接用于检索分词 |
@@ -143,7 +144,31 @@ python -m jieba_rapid -p : input.txt
 echo "我来到北京清华大学" | jieba-rapid
 ```
 
-## 批量并发调用
+## 并发调用
+
+### 默认分词内部并发
+
+默认的`cut`、`lcut`、`cut_for_search`、`lcut_for_search`在Rust核心中自动按顶层文本块并发处理，结果与串行完全一致。默认开启并发且不显示进度条，线程数默认为`auto`。自动线程探测与`cut_parallel`共用同一套逻辑，综合可用处理器核心数、任务数量和总字节数配置线程数；小文本自动串行，避免线程创建开销。
+
+```python
+import jieba_rapid as jieba
+
+docs = ["我来到北京清华大学", "他来到了网易杭研大厦"]
+print(jieba.lcut("长文本自动并发"))
+jieba.set_parallel(True, threads="auto")
+jieba.set_parallel(False)
+print(jieba.lcut("本次调用禁用内部并发", parallel=False))
+print(jieba.get_parallel_config())
+```
+
+- 全局配置使用`set_parallel(enabled=True, threads="auto")`与`get_parallel_config()`；`threads`支持`"auto"`或正整数。
+- 单次调用可通过`parallel=False`关闭内部并发，通过`parallel=True`强制开启；未传入时沿用全局配置。
+- 文本可切出的顶层文本块少于2个时无法在不改变切分边界的前提下并行，自动模式直接串行执行。
+- 总字节数低于20KB时自动串行；20KB至32KB之间仅在任务数不少于3且少于处理器核心数时按任务数并发；32KB至128KB时小任务批次最多使用4个线程，稀疏任务按任务数分配；128KB至1MB使用可用逻辑核心数；1MB及以上且任务数不少于核心数两倍时使用至多两倍逻辑核心数，上限64。
+- 显式传入正整数`threads`会跳过自动阈值，按指定线程数执行，线程数仍受实际任务数限制。
+- `cut_parallel`在`progress=False`且自动判定为单线程时直接在调用线程串行执行，不创建额外工作线程。
+
+### 批量并发接口
 
 `cut_parallel`使用Rust工作线程并行处理多篇文本，返回顺序与输入一致，结果等价于对每篇文本调用`model.lcut`。
 
@@ -157,10 +182,10 @@ print(jieba.lcut_parallel(docs, threads=4, HMM=False, progress=False))
 
 - `sentences`支持任意可迭代对象，元素为`str`或`bytes`，也支持直接传入单条文本。
 - `model`可传入`Tokenizer`实例、自定义词典路径或`None`，`None`使用默认分词器。
-- `threads`支持`"auto"`或正整数，`"auto"`按可用处理器核心数选择线程数。
+- `threads`支持`"auto"`或正整数，`"auto"`与默认分词共用自动线程探测逻辑。
 - `progress`默认为`True`，在`stderr`显示Rust原生进度条；传入`False`关闭。进度条不依赖`tqdm`。
 - `cut_all`、`HMM`、`use_paddle`与单条分词接口保持一致；自定义覆盖`cut`或`lcut`的分词器走线程池兼容路径。
-- 进度条、任务分发与结果收集由Rust侧完成，刷新节流为50ms，避免逐条回调Python带来的开销。在3,004,000字符、1,502篇文档的批量语料上实测，自动线程数耗时54.8ms，相对顺序调用105.8ms提升1.93倍，开启进度条耗时55.1ms，额外开销0.3ms。
+- 进度条、任务分发与结果收集由Rust侧完成，刷新节流为50ms，避免逐条回调Python带来的开销。在2,933,406字符、1,502篇文档的批量语料上实测，顺序调用耗时118.1ms，`cut_parallel(threads="auto", progress=False)`耗时54.5ms，提升2.17倍；开启进度条耗时56.2ms。
 
 ## 搜索引擎模式的等价剪枝
 
@@ -185,14 +210,15 @@ print(jieba.lcut_parallel(docs, threads=4, HMM=False, progress=False))
 - `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`、`IDFLoader`、`KeywordExtractor`、`UndirectWeightedGraph`
 - `ChineseAnalyzer`为可选能力，安装`whoosh`后可用，未安装时不影响其他模块导入
 - `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`
-- 扩展接口`cut_parallel`与`lcut_parallel`提供Rust多线程批量分词，不改变jieba既有接口的调用与默认行为
+- 扩展接口`cut_parallel`与`lcut_parallel`提供Rust多线程批量分词，`set_parallel`与`get_parallel_config`提供默认分词并发配置
+- 默认`cut`、`lcut`、`cut_for_search`、`lcut_for_search`新增可选参数`parallel`与`threads`，未传入时沿用默认配置，既有调用方式与输出保持不变
 - 字节输入按UTF-8优先、GBK回退解码，空串、标点、空白、混合中英文与数字保持jieba行为
 - 初始化、切分、词频修改、词性修改、停用词与自定义IDF行为与原版一致
 - 命令行参数、默认分隔符、词性模式、静默日志模式与标准输入输出行为与原版一致
 
 ## 性能
 
-以下数据来自Windows x64实测，Python3.12，语料为3,002,280字符中文小说文本。每个库预热后取3次运行最小值，结果包含Python列表物化开销。
+以下数据来自Windows x64实测，Python3.12，语料为3,002,280字符中文小说文本。每个库预热后取3次运行最小值，结果包含Python列表物化开销。单次大文本调用、批量调用、并发调用与进程池表格为串行核心基准；0.0.6起默认分词在长文本上自动启用内部并发，临界点实测见默认分词自动并发临界点。
 
 ### 单次大文本调用
 
@@ -231,6 +257,33 @@ print(jieba.lcut_parallel(docs, threads=4, HMM=False, progress=False))
 
 实际耗时与加速比会随硬件、语料长度、并发方式和输出词数变化。
 
+### 默认分词自动并发临界点
+
+测试语料为中文与英文数字混合文本重复生成，预热后交替测量15次取中位数；串行模式通过`parallel=False`指定。单文本低于32KB时并发线程创建开销高于可并行收益，自动模式保持串行；从32KB附近开始自动并发获得稳定收益。
+
+| 文本字节数 | 串行 | 自动并发 | 加速比 |
+| ---: | ---: | ---: | ---: |
+| 12,780 | 0.20ms | 0.20ms | 1.00倍 |
+| 25,560 | 0.39ms | 0.39ms | 1.00倍 |
+| 53,250 | 0.89ms | 0.70ms | 1.27倍 |
+| 213,000 | 4.23ms | 3.03ms | 1.40倍 |
+| 639,000 | 12.12ms | 7.93ms | 1.53倍 |
+| 2,130,000 | 37.91ms | 21.69ms | 1.75倍 |
+| 6,390,000 | 112.84ms | 61.91ms | 1.82倍 |
+
+### 少于线程数的批量调用
+
+每篇文档8,520字节，共1篇至8篇，少于12个逻辑核心；`cut_parallel(threads="auto", progress=False)`与逐篇`lcut`顺序调用交替测量21次取中位数。1篇至3篇处于串行或临界区，自动模式不慢于顺序调用；任务数达到4篇后稳定获得并发收益。
+
+| 文档数 | 顺序调用 | 自动并发 | 加速比 |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.13ms | 0.12ms | 1.07倍 |
+| 2 | 0.26ms | 0.24ms | 1.09倍 |
+| 3 | 0.40ms | 0.39ms | 1.03倍 |
+| 4 | 0.53ms | 0.45ms | 1.19倍 |
+| 6 | 0.80ms | 0.57ms | 1.39倍 |
+| 8 | 1.09ms | 0.72ms | 1.52倍 |
+
 ## 开发与测试
 
 ```bash
@@ -245,7 +298,7 @@ cargo test
 cargo fmt --check
 ```
 
-当前75项自动化测试全部通过，覆盖范围如下：
+当前79项自动化测试全部通过，覆盖范围如下：
 
 | 测试范围 | 覆盖内容 |
 | --- | --- |
@@ -257,6 +310,7 @@ cargo fmt --check
 | 抽取扩展能力 | 自定义停用词、自定义IDF、自定义分词器回退、全局停用词同步、缺失文件报错 |
 | 词典与模型接口 | `Tokenizer`初始化、`gen_pfdict`、自定义词典、用户词典边界格式、动态增删词、接口导出 |
 | 检索与扩展 | `ChineseAnalyzer`可选依赖、`enable_paddle`无依赖行为、日志级别、并行接口清理 |
+| 默认并发 | 默认分词自动并发与串行结果一致、全模式与HMM组合、搜索引擎模式、全局开关、单次`parallel`与`threads`、字节输入、用户词典与强制拆分、默认`stderr`无进度输出、参数校验 |
 | 批量并发 | `cut_parallel`与`lcut_parallel`、分词模型传入、线程数`auto`与整数校验、字节与生成器输入、顺序一致性、用户词典与强制拆分、原生进度条开关与`stderr`输出 |
 | 命令行与发布 | CLI参数、默认分隔符、词性模式、静默模式、标准输入、版本号输出 |
 

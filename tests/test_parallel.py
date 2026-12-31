@@ -162,3 +162,126 @@ def test_cut_parallel_native_progress_on_stderr():
     assert result_off.returncode == 0
     assert result_off.stdout.strip() == b"30"
     assert result_off.stderr == b""
+
+
+LONG_TEXT = "".join(SAMPLES) * 1500
+
+
+def _restore_parallel_config(config):
+    jieba.set_parallel(config["enabled"], threads=config["threads"])
+
+
+def test_default_cut_parallel_equivalence_and_progress_hidden():
+    old = jieba.get_parallel_config()
+    try:
+        jieba.set_parallel(True, threads="auto")
+        for cut_all, HMM in ((False, True), (False, False), (True, True), (True, False)):
+            serial = jieba.lcut(LONG_TEXT, cut_all=cut_all, HMM=HMM, parallel=False)
+            auto = jieba.lcut(LONG_TEXT, cut_all=cut_all, HMM=HMM)
+            auto4 = jieba.lcut(
+                LONG_TEXT, cut_all=cut_all, HMM=HMM, parallel=True, threads=4
+            )
+            generator = list(jieba.cut(LONG_TEXT, cut_all=cut_all, HMM=HMM))
+            assert serial == auto == auto4 == generator
+        for HMM in (True, False):
+            serial_search = jieba.lcut_for_search(LONG_TEXT, HMM=HMM, parallel=False)
+            auto_search = jieba.lcut_for_search(LONG_TEXT, HMM=HMM)
+            assert serial_search == auto_search
+            assert list(jieba.cut_for_search(LONG_TEXT, HMM=HMM)) == auto_search
+    finally:
+        _restore_parallel_config(old)
+
+
+def test_default_cut_parallel_user_dict_force_split_and_bytes():
+    old = jieba.get_parallel_config()
+    word = "默认并发测试词条"
+    try:
+        jieba.set_parallel(True, threads="auto")
+        jieba.add_word(word)
+        assert jieba.lcut(LONG_TEXT + word) == jieba.lcut(
+            LONG_TEXT + word, parallel=False
+        )
+        jieba.del_word(word)
+        jieba.suggest_freq((word[0], word[1]), True)
+        try:
+            assert jieba.lcut(LONG_TEXT + word) == jieba.lcut(
+                LONG_TEXT + word, parallel=False
+            )
+        finally:
+            jieba.suggest_freq((word[0], word[1]), False)
+        text_bytes = LONG_TEXT.encode("utf-8")
+        assert jieba.lcut(text_bytes) == jieba.lcut(text_bytes, parallel=False)
+    finally:
+        jieba.del_word(word)
+        finalseg.Force_Split_Words.discard(word)
+        _restore_parallel_config(old)
+
+
+def test_default_cut_parallel_config_switch_and_validation():
+    old = jieba.get_parallel_config()
+    try:
+        jieba.set_parallel(False)
+        assert jieba.get_parallel_config()["enabled"] is False
+        assert jieba.get_parallel_config()["progress"] is False
+        assert jieba.lcut(LONG_TEXT) == jieba.lcut(LONG_TEXT, parallel=True)
+        assert list(jieba.cut(LONG_TEXT)) == jieba.lcut(LONG_TEXT, parallel=True)
+        assert jieba.lcut_for_search(LONG_TEXT) == jieba.lcut_for_search(
+            LONG_TEXT, parallel=True
+        )
+
+        jieba.set_parallel(True, threads=3)
+        assert jieba.get_parallel_config()["threads"] == 3
+        assert jieba.lcut(LONG_TEXT) == jieba.lcut(LONG_TEXT, parallel=False)
+        assert jieba.lcut(LONG_TEXT, threads=2) == jieba.lcut(
+            LONG_TEXT, parallel=False
+        )
+        assert jieba.lcut(LONG_TEXT, parallel=False) == jieba.lcut(
+            LONG_TEXT, parallel=False, threads="auto"
+        )
+
+        with pytest.raises(TypeError):
+            jieba.set_parallel(1)
+        for bad in ("manual", "", 0, -1):
+            with pytest.raises(ValueError):
+                jieba.set_parallel(True, threads=bad)
+        for bad in (True, 1.5, object()):
+            with pytest.raises(TypeError):
+                jieba.set_parallel(True, threads=bad)
+            with pytest.raises(TypeError):
+                jieba.lcut("中文", threads=bad)
+        with pytest.raises(TypeError):
+            jieba.lcut("中文", parallel="yes")
+        with pytest.raises(ValueError):
+            jieba.lcut("中文", threads=0)
+    finally:
+        _restore_parallel_config(old)
+
+
+def test_default_cut_parallel_emits_no_progress_and_matches_serial_in_subprocess():
+    repo_root = str(pathlib.Path(__file__).resolve().parents[1])
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONPATH"] = repo_root + os.pathsep + env.get("PYTHONPATH", "")
+    code = r"""
+import io, contextlib, jieba_rapid as j
+j.setLogLevel(60)
+text = '我来到北京清华大学，他来到了网易杭研大厦。\n' * 2000
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    a = j.lcut(text)
+    b = list(j.cut(text))
+    c = j.lcut_for_search(text)
+    d = j.lcut(text, parallel=False)
+    e = j.lcut_for_search(text, parallel=False)
+assert a == b == d and c == e and err.getvalue() == ''
+print('ok')
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        cwd=repo_root,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert result.stdout.strip() == b"ok"
+    assert result.stderr == b""

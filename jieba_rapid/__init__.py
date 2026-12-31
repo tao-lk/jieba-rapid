@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import absolute_import, unicode_literals
 
-__version__ = '0.0.5'
+__version__ = '0.0.6'
 __license__ = 'MIT'
 
 import io
@@ -30,6 +30,62 @@ default_logger.setLevel(logging.DEBUG)
 default_logger.addHandler(log_console)
 
 DICT_WRITING = {}
+
+PARALLEL_ENABLED = True
+PARALLEL_THREADS = "auto"
+
+
+def _resolve_thread_count(threads):
+    if threads is None:
+        return 0
+    if isinstance(threads, string_types):
+        if threads.strip().lower() == "auto":
+            return 0
+        raise ValueError("threads must be 'auto' or a positive integer")
+    if isinstance(threads, bool) or not isinstance(threads, int):
+        raise TypeError("threads must be 'auto' or a positive integer")
+    if threads < 1:
+        raise ValueError("threads must be a positive integer")
+    return threads
+
+
+def set_parallel(enabled=True, threads="auto"):
+    """
+    Configure concurrent segmentation for the default cut and search methods.
+
+    Parameter:
+        - enabled: True enables internal concurrent segmentation, False disables it.
+        - threads: "auto" or a positive integer.
+    """
+    global PARALLEL_ENABLED, PARALLEL_THREADS
+    if not isinstance(enabled, bool):
+        raise TypeError("enabled must be a bool")
+    if threads is None:
+        threads = "auto"
+    _resolve_thread_count(threads)
+    PARALLEL_ENABLED = enabled
+    PARALLEL_THREADS = threads
+
+
+def get_parallel_config():
+    return {
+        "enabled": PARALLEL_ENABLED,
+        "threads": PARALLEL_THREADS,
+        "progress": False,
+    }
+
+
+def _configured_worker_count(parallel=None, threads=None):
+    if parallel is None:
+        enabled = PARALLEL_ENABLED
+    else:
+        if not isinstance(parallel, bool):
+            raise TypeError("parallel must be a bool or None")
+        enabled = parallel
+    if not enabled:
+        return 1
+    value = PARALLEL_THREADS if threads is None else threads
+    return _resolve_thread_count(value)
 
 pool = None
 
@@ -234,7 +290,15 @@ class Tokenizer(object):
                 for elem in buf:
                     yield elem
 
-    def cut(self, sentence, cut_all=False, HMM=True, use_paddle=False):
+    def cut(
+        self,
+        sentence,
+        cut_all=False,
+        HMM=True,
+        use_paddle=False,
+        parallel=None,
+        threads=None,
+    ):
         """
         The main function that segments an entire sentence that contains
         Chinese characters into separated words.
@@ -243,6 +307,8 @@ class Tokenizer(object):
             - sentence: The str(unicode) to be segmented.
             - cut_all: Model type. True for full pattern, False for accurate pattern.
             - HMM: Whether to use the Hidden Markov Model.
+            - parallel: None uses the global setting, False disables concurrent work, True enables it.
+            - threads: "auto" or a positive integer.
         """
         is_paddle_installed = check_paddle_install['is_paddle_installed']
         sentence = strdecode(sentence)
@@ -258,22 +324,32 @@ class Tokenizer(object):
             return
         if re_han_default.search(sentence):
             self.check_initialized()
+        worker_count = _configured_worker_count(parallel, threads)
         force = list(finalseg.Force_Split_Words) if finalseg.Force_Split_Words else None
-        for word in self._core.cut(sentence, cut_all, HMM, force):
+        for word in self._core.cut(sentence, cut_all, HMM, force, worker_count, False):
             yield word
 
-    def cut_for_search(self, sentence, HMM=True):
+    def cut_for_search(self, sentence, HMM=True, parallel=None, threads=None):
         """
         Finer segmentation for search engines.
         """
         sentence = strdecode(sentence)
         if re_han_default.search(sentence):
             self.check_initialized()
+        worker_count = _configured_worker_count(parallel, threads)
         force = list(finalseg.Force_Split_Words) if finalseg.Force_Split_Words else None
-        for word in self._core.cut_for_search(sentence, HMM, force):
+        for word in self._core.cut_for_search(sentence, HMM, force, worker_count, False):
             yield word
 
-    def _lcut_fast(self, sentence, cut_all=False, HMM=True, use_paddle=False):
+    def _lcut_fast(
+        self,
+        sentence,
+        cut_all=False,
+        HMM=True,
+        use_paddle=False,
+        parallel=None,
+        threads=None,
+    ):
         is_paddle_installed = check_paddle_install['is_paddle_installed']
         sentence = strdecode(sentence)
         if use_paddle and is_paddle_installed:
@@ -284,22 +360,27 @@ class Tokenizer(object):
             return [sent for sent in results if sent is not None]
         if re_han_default.search(sentence):
             self.check_initialized()
+        worker_count = _configured_worker_count(parallel, threads)
         force = list(finalseg.Force_Split_Words) if finalseg.Force_Split_Words else None
-        return self._core.cut(sentence, cut_all, HMM, force)
+        return self._core.cut(sentence, cut_all, HMM, force, worker_count, False)
 
-    def _lcut_for_search_fast(self, sentence, HMM=True):
+    def _lcut_for_search_fast(self, sentence, HMM=True, parallel=None, threads=None):
         sentence = strdecode(sentence)
         if re_han_default.search(sentence):
             self.check_initialized()
+        worker_count = _configured_worker_count(parallel, threads)
         force = list(finalseg.Force_Split_Words) if finalseg.Force_Split_Words else None
-        return self._core.cut_for_search(sentence, HMM, force)
+        return self._core.cut_for_search(sentence, HMM, force, worker_count, False)
 
     def lcut(self, *args, **kwargs):
         if (
             type(self).cut is Tokenizer.cut
             and 'cut' not in self.__dict__
-            and len(args) <= 4
-            and not (kwargs.keys() - {'sentence', 'cut_all', 'HMM', 'use_paddle'})
+            and len(args) <= 6
+            and not (
+                kwargs.keys()
+                - {'sentence', 'cut_all', 'HMM', 'use_paddle', 'parallel', 'threads'}
+            )
         ):
             try:
                 return self._lcut_fast(*args, **kwargs)
@@ -311,8 +392,8 @@ class Tokenizer(object):
         if (
             type(self).cut_for_search is Tokenizer.cut_for_search
             and 'cut_for_search' not in self.__dict__
-            and len(args) <= 2
-            and not (kwargs.keys() - {'sentence', 'HMM'})
+            and len(args) <= 3
+            and not (kwargs.keys() - {'sentence', 'HMM', 'parallel', 'threads'})
         ):
             try:
                 return self._lcut_for_search_fast(*args, **kwargs)
@@ -577,18 +658,7 @@ def cut_parallel(
         - threads: "auto" or a positive integer.
         - progress: show the native Rust progress bar on stderr.
     """
-    if threads is None:
-        threads = "auto"
-    if isinstance(threads, string_types):
-        if threads.strip().lower() != "auto":
-            raise ValueError("threads must be 'auto' or a positive integer")
-        worker_count = 0
-    elif isinstance(threads, bool) or not isinstance(threads, int):
-        raise TypeError("threads must be 'auto' or a positive integer")
-    elif threads < 1:
-        raise ValueError("threads must be a positive integer")
-    else:
-        worker_count = threads
+    worker_count = _resolve_thread_count(threads)
 
     if model is None:
         tokenizer = dt

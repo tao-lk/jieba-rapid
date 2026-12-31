@@ -1,5 +1,5 @@
 use crate::model::{default_idf_model, load_idf_file, IdfModel};
-use crate::segment::{finalseg_cut, CutScratch, TokenRange};
+use crate::segment::{finalseg_cut, is_han_top, split_han_blocks, CutScratch, TokenRange};
 use crate::trie::Trie;
 use pyo3::exceptions::{PyFileNotFoundError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -117,6 +117,41 @@ fn run_progress(state: Arc<ProgressState>) {
     }
 }
 
+fn resolve_worker_count(requested: usize, tasks: usize, workload_bytes: usize) -> usize {
+    let tasks = tasks.max(1);
+    if tasks == 1 {
+        return 1;
+    }
+    let count = if requested == 0 {
+        let cores = thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .max(1);
+        if workload_bytes < 20_480 {
+            1
+        } else if workload_bytes < 32_768 {
+            if tasks >= 3 && tasks < cores {
+                tasks
+            } else {
+                1
+            }
+        } else if workload_bytes < 131_072 {
+            if tasks < cores {
+                tasks
+            } else {
+                cores.min(4)
+            }
+        } else if workload_bytes >= 1_000_000 && tasks >= cores.saturating_mul(2) {
+            cores.saturating_mul(2).min(64)
+        } else {
+            cores
+        }
+    } else {
+        requested.max(1)
+    };
+    count.min(tasks).max(1)
+}
+
 fn parallel_cut_ranges(
     inner: &Arc<DictInner>,
     sentences: &[String],
@@ -130,14 +165,22 @@ fn parallel_cut_ranges(
     if total == 0 {
         return Ok(Vec::new());
     }
-    let requested = if threads == 0 {
-        thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1)
-    } else {
-        threads
-    };
-    let worker_count = requested.max(1).min(total);
+    let workload_bytes: usize = sentences.iter().map(|sentence| sentence.len()).sum();
+    let worker_count = resolve_worker_count(threads, total, workload_bytes);
+    if worker_count <= 1 && !progress {
+        let trie = inner
+            .trie
+            .read()
+            .map_err(|_| "dictionary lock poisoned".to_string())?;
+        let mut scratch = CutScratch::new();
+        let mut out = Vec::with_capacity(total);
+        for sentence in sentences {
+            let mut ranges = Vec::new();
+            trie.cut_ranges_with_scratch(sentence, cut_all, hmm, force, &mut ranges, &mut scratch);
+            out.push(ranges);
+        }
+        return Ok(out);
+    }
     let next = AtomicUsize::new(0);
     let progress_state = if progress {
         Some(Arc::new(ProgressState {
@@ -221,6 +264,161 @@ fn parallel_cut_ranges(
     let mut out = Vec::with_capacity(total);
     for slot in ordered {
         out.push(slot.ok_or_else(|| "missing segmentation result".to_string())?);
+    }
+    Ok(out)
+}
+
+fn parallel_single_ranges(
+    inner: &Arc<DictInner>,
+    sentence: &str,
+    cut_all: bool,
+    hmm: bool,
+    force: &FxHashSet<String>,
+    search: bool,
+    threads: usize,
+    progress: bool,
+) -> Result<Vec<TokenRange>, String> {
+    let blocks: Vec<&str> = split_han_blocks(sentence, is_han_top);
+    if blocks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let worker_count = resolve_worker_count(threads, blocks.len(), sentence.len());
+    if worker_count <= 1 {
+        let trie = inner
+            .trie
+            .read()
+            .map_err(|_| "dictionary lock poisoned".to_string())?;
+        let mut out = Vec::new();
+        let mut scratch = CutScratch::new();
+        if search {
+            trie.cut_for_search_ranges(sentence, hmm, force, &mut out);
+        } else {
+            trie.cut_ranges_with_scratch(sentence, cut_all, hmm, force, &mut out, &mut scratch);
+        }
+        return Ok(out);
+    }
+
+    let total_bytes = sentence.len();
+    let target = (total_bytes + worker_count - 1) / worker_count;
+    let mut chunks: Vec<(usize, &str)> = Vec::with_capacity(worker_count);
+    let mut chunk_start_idx = 0usize;
+    let mut accumulated = 0usize;
+    for (idx, block) in blocks.iter().enumerate() {
+        let block_offset = block.as_ptr() as usize - sentence.as_ptr() as usize;
+        if accumulated >= target && idx > chunk_start_idx && chunks.len() + 1 < worker_count {
+            let start_offset =
+                blocks[chunk_start_idx].as_ptr() as usize - sentence.as_ptr() as usize;
+            chunks.push((start_offset, &sentence[start_offset..block_offset]));
+            chunk_start_idx = idx;
+            accumulated = 0;
+        }
+        accumulated += block.len();
+    }
+    if chunk_start_idx < blocks.len() {
+        let start_offset = blocks[chunk_start_idx].as_ptr() as usize - sentence.as_ptr() as usize;
+        chunks.push((start_offset, &sentence[start_offset..]));
+    }
+    if chunks.len() <= 1 {
+        let trie = inner
+            .trie
+            .read()
+            .map_err(|_| "dictionary lock poisoned".to_string())?;
+        let mut out = Vec::new();
+        let mut scratch = CutScratch::new();
+        if search {
+            trie.cut_for_search_ranges(sentence, hmm, force, &mut out);
+        } else {
+            trie.cut_ranges_with_scratch(sentence, cut_all, hmm, force, &mut out, &mut scratch);
+        }
+        return Ok(out);
+    }
+
+    let total = chunks.len();
+    let progress_state = if progress {
+        Some(Arc::new(ProgressState {
+            total,
+            done: AtomicUsize::new(0),
+            stop: AtomicBool::new(false),
+        }))
+    } else {
+        None
+    };
+    let progress_handle = progress_state.as_ref().map(|state| {
+        let state = Arc::clone(state);
+        thread::spawn(move || run_progress(state))
+    });
+
+    let mut collected: Vec<Vec<(usize, Vec<TokenRange>)>> = Vec::new();
+    let scope_result = thread::scope(|scope| -> Result<(), String> {
+        let mut handles = Vec::with_capacity(total);
+        for (idx, chunk) in chunks.iter().enumerate() {
+            let inner_ref = inner;
+            let force_ref = force;
+            let state_ref = progress_state.as_ref();
+            let chunk = *chunk;
+            handles.push(
+                scope.spawn(move || -> Result<(usize, Vec<TokenRange>), String> {
+                    let trie = inner_ref
+                        .trie
+                        .read()
+                        .map_err(|_| "dictionary lock poisoned".to_string())?;
+                    let mut scratch = CutScratch::new();
+                    let (base, text) = chunk;
+                    let mut ranges = Vec::new();
+                    if search {
+                        trie.cut_for_search_ranges(text, hmm, force_ref, &mut ranges);
+                    } else {
+                        trie.cut_ranges_with_scratch(
+                            text,
+                            cut_all,
+                            hmm,
+                            force_ref,
+                            &mut ranges,
+                            &mut scratch,
+                        );
+                    }
+                    if base != 0 {
+                        for range in &mut ranges {
+                            range.0 += base;
+                            range.1 += base;
+                        }
+                    }
+                    if let Some(state) = state_ref {
+                        state.done.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Ok((idx, ranges))
+                }),
+            );
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(part)) => collected.push(vec![part]),
+                Ok(Err(err)) => return Err(err),
+                Err(_) => return Err("segmentation worker panicked".to_string()),
+            }
+        }
+        Ok(())
+    });
+
+    if let Some(state) = &progress_state {
+        state.stop.store(true, Ordering::Release);
+    }
+    if let Some(handle) = progress_handle {
+        handle.thread().unpark();
+        let _ = handle.join();
+    }
+    scope_result?;
+
+    let mut ordered: Vec<Option<Vec<TokenRange>>> = (0..total).map(|_| None).collect();
+    for part in collected {
+        for (idx, ranges) in part {
+            ordered[idx] = Some(ranges);
+        }
+    }
+    let mut out = Vec::new();
+    for slot in ordered {
+        let ranges = slot.ok_or_else(|| "missing segmentation result".to_string())?;
+        out.extend(ranges);
     }
     Ok(out)
 }
@@ -321,7 +519,7 @@ impl TokenizerCore {
         self.inner.trie.read().unwrap().dag_lists(&chars)
     }
 
-    #[pyo3(signature = (sentence, cut_all=false, hmm=true, force=None))]
+    #[pyo3(signature = (sentence, cut_all=false, hmm=true, force=None, threads=0, progress=false))]
     fn cut<'py>(
         &self,
         py: Python<'py>,
@@ -329,33 +527,41 @@ impl TokenizerCore {
         cut_all: bool,
         hmm: bool,
         force: Option<Vec<String>>,
-    ) -> Bound<'py, PyList> {
-        let ranges = py.allow_threads(|| {
-            let force = build_force(force);
-            let mut ranges: Vec<(usize, usize)> = Vec::new();
-            let trie = self.inner.trie.read().unwrap();
-            trie.cut_ranges(sentence, cut_all, hmm, &force, &mut ranges);
-            ranges
-        });
-        self.build_tokens(py, sentence, &ranges)
+        threads: usize,
+        progress: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let inner = Arc::clone(&self.inner);
+        let ranges = py
+            .allow_threads(move || {
+                let force = build_force(force);
+                parallel_single_ranges(
+                    &inner, sentence, cut_all, hmm, &force, false, threads, progress,
+                )
+            })
+            .map_err(PyRuntimeError::new_err)?;
+        Ok(self.build_tokens(py, sentence, &ranges))
     }
 
-    #[pyo3(signature = (sentence, hmm=true, force=None))]
+    #[pyo3(signature = (sentence, hmm=true, force=None, threads=0, progress=false))]
     fn cut_for_search<'py>(
         &self,
         py: Python<'py>,
         sentence: &str,
         hmm: bool,
         force: Option<Vec<String>>,
-    ) -> Bound<'py, PyList> {
-        let ranges = py.allow_threads(|| {
-            let force = build_force(force);
-            let mut ranges: Vec<(usize, usize)> = Vec::new();
-            let trie = self.inner.trie.read().unwrap();
-            trie.cut_for_search_ranges(sentence, hmm, &force, &mut ranges);
-            ranges
-        });
-        self.build_tokens(py, sentence, &ranges)
+        threads: usize,
+        progress: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let inner = Arc::clone(&self.inner);
+        let ranges = py
+            .allow_threads(move || {
+                let force = build_force(force);
+                parallel_single_ranges(
+                    &inner, sentence, false, hmm, &force, true, threads, progress,
+                )
+            })
+            .map_err(PyRuntimeError::new_err)?;
+        Ok(self.build_tokens(py, sentence, &ranges))
     }
 
     #[pyo3(signature = (sentences, cut_all=false, hmm=true, force=None, threads=0, progress=true))]
