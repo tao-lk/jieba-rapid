@@ -6,6 +6,7 @@ from collections import defaultdict
 
 import jiaba_rapid.posseg
 from .tfidf import KeywordExtractor
+from .. import _core
 from .._compat import *
 
 
@@ -62,6 +63,34 @@ class TextRank(KeywordExtractor):
         return (wp.flag in self.pos_filt and len(wp.word.strip()) >= 2
                 and wp.word.lower() not in self.stop_words)
 
+    def _extract_fast(self, sentence, topK, withWeight, allowPOS, withFlag):
+        if not isinstance(sentence, str):
+            sentence = strdecode(sentence)
+        self.tokenizer.makesure_userdict_loaded()
+        if jiaba_rapid.posseg.re_han_internal.search(sentence):
+            self.tokenizer.tokenizer.check_initialized()
+        allow_list = list(allowPOS) if allowPOS else []
+        result = _core.textrank_extract(
+            self.tokenizer._core,
+            sentence,
+            allow_list,
+            bool(withFlag),
+            list(self.stop_words),
+            self.span,
+        )
+        if allow_list and withFlag:
+            if withWeight:
+                tags = [(jiaba_rapid.posseg.pair(w, f), weight) for w, f, weight in result]
+            else:
+                tags = [jiaba_rapid.posseg.pair(w, f) for w, f, weight in result]
+        elif withWeight:
+            tags = [(w, weight) for w, f, weight in result]
+        else:
+            tags = [w for w, f, weight in result]
+        if topK:
+            return tags[:topK]
+        return tags
+
     def textrank(self, sentence, topK=20, withWeight=False, allowPOS=('ns', 'n', 'vn', 'v'), withFlag=False):
         """
         Extract keywords from sentence using TextRank algorithm.
@@ -75,6 +104,8 @@ class TextRank(KeywordExtractor):
                         if False, return a list of words
         """
         self.pos_filt = frozenset(allowPOS)
+        if isinstance(self.tokenizer, jiaba_rapid.posseg.POSTokenizer):
+            return self._extract_fast(sentence, topK, withWeight, allowPOS, withFlag)
         g = UndirectWeightedGraph()
         cm = defaultdict(int)
         words = tuple(self.tokenizer.cut(sentence))

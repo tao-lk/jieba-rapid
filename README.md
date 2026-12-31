@@ -4,7 +4,7 @@
 
 <h1 align="center">jiaba-rapid</h1>
 
-<p align="center">对jieba中文分词库进行Rust底层重构的高性能实现</p>
+<p align="center">对jieba中文文本处理库进行Rust底层重构的高性能实现</p>
 
 <p align="center">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python"></a>
@@ -12,9 +12,11 @@
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-PyO3%20abi3-f97316?logo=rust&logoColor=white" alt="Rust"></a>
 </p>
 
-`jiaba-rapid`是对jieba中文分词库进行Rust底层重构的高性能实现，导入名为`jiaba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
+`jiaba-rapid`是对jieba中文文本处理库进行Rust底层重构的高性能实现，导入名为`jiaba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
 
-核心分词、前缀词典、DAG与动态规划、未登录词识别、词性标注、关键词提取全部由Rust实现，Python层只保留与jieba一致的接口外壳。项目不依赖运行时第三方Python包，使用PyO3 abi3构建，从Python3.8起支持后续所有新版解释器。
+项目覆盖jieba的完整公开能力，包括中文分词、全模式与搜索引擎模式、词性标注、未登录词识别、关键词与特征词抽取、自定义词典与用户词典、停用词与自定义IDF、Whoosh分词器集成、并行接口约定和命令行工具，不只是单一的分词库。
+
+默认路径的核心分词、前缀词典、DAG与动态规划、未登录词识别、词性标注、TF-IDF与TextRank关键词抽取全部由Rust实现，Python层保留与jieba一致的接口外壳。自定义分词器时保留与jieba兼容的回退实现。项目运行时不依赖第三方Python库，使用PyO3 abi3构建，从Python3.8起兼容后续所有新版解释器。
 
 - 作者：洛卡
 - 许可证：MIT
@@ -25,6 +27,7 @@
 - [特性](#特性)
 - [安装](#安装)
 - [快速开始](#快速开始)
+- [搜索引擎模式的等价剪枝](#搜索引擎模式的等价剪枝)
 - [兼容范围](#兼容范围)
 - [性能](#性能)
 - [开发与测试](#开发与测试)
@@ -35,10 +38,14 @@
 | --- | --- |
 | 模块布局 | `jiaba_rapid`、`posseg`、`finalseg`、`analyse`与jieba对齐 |
 | 分词模式 | 精确模式、全模式、搜索引擎模式、HMM开关、强制拆分词、并行接口约定 |
-| 模型接口 | `Tokenizer`、`POSTokenizer`、`TFIDF`、`TextRank` 以及全部模块级快捷函数 |
-| 词典能力 | 自定义词典、用户词典、词频调整、词性标注、停用词、自定义IDF |
-| 输入输出 | `tokenize` 字符位置输出、字节输入解码、生成器惰性求值 |
-| 内置资产 | 词频表、HMM参数、词性表与IDF表以紧凑二进制资产随包分发 |
+| 词性标注 | `posseg.cut`、`lcut`、`POSTokenizer`、词性词典、用户词典词性同步、未登录词词性标注 |
+| 关键词抽取 | `analyse.extract_tags`、`analyse.textrank`，支持`topK`、`withWeight`、`allowPOS`、`withFlag`、`span` |
+| 特征词抽取 | TF-IDF与TextRank双算法，支持自定义停用词、自定义IDF路径、词性过滤、权重输出与词性标记输出 |
+| 词典能力 | 自定义词典、用户词典、词频调整、动态增删词、强制拆分、词性加载 |
+| 模型与并行 | `Tokenizer`、`POSTokenizer`、`TFIDF`、`TextRank`、`enable_parallel`、`disable_parallel` |
+| 输入输出 | `tokenize`字符位置输出、字节输入解码、生成器惰性求值、空串与混合文本处理 |
+| 检索集成 | 提供`ChineseAnalyzer`，安装`whoosh`后可直接用于检索分词 |
+| 内置资产 | 词频表、未登录词识别参数、词性表与IDF表以紧凑二进制资产随包分发 |
 | 命令行 | `jiaba-rapid`与`python -m jiaba_rapid`保持jieba命令行参数约定 |
 | 构建分发 | abi3轮子，一次构建可运行于Python3.8及以上版本 |
 
@@ -86,16 +93,36 @@ import jiaba_rapid.posseg as pseg
 
 for word, flag in pseg.cut("我来到北京清华大学"):
     print(word, flag)
+
+print(pseg.lcut("人工智能推动产业升级", HMM=False))
 ```
 
-### 关键词提取
+### 关键词与特征词抽取
+
+`analyse`负责关键词与特征词抽取，提供TF-IDF与TextRank两条路径。jieba 0.42.1的公开`analyse`接口不包含独立摘要生成方法，本项目保持同一接口边界，不新增不兼容的方法名。
 
 ```python
 import jiaba_rapid.analyse as analyse
 
-text = "我爱北京天安门，北京欢迎你。中国科学院计算所和清华大学位于北京。"
+text = "人工智能推动产业升级，人工智能技术应用于医疗影像。机器学习是人工智能的重要分支。"
 print(analyse.extract_tags(text, topK=5, withWeight=True))
+print(analyse.extract_tags(text, topK=5, allowPOS=("n", "vn", "v", "ns"), withFlag=True))
 print(analyse.textrank(text, topK=5, withWeight=True))
+print(analyse.textrank(text, topK=5, allowPOS=("n", "vn", "v", "ns"), withFlag=True))
+```
+
+自定义停用词与IDF：
+
+```python
+from jiaba_rapid.analyse import TFIDF, TextRank
+
+extractor = TFIDF()
+extractor.set_stop_words("stopwords.txt")
+print(extractor.extract_tags(text, topK=5))
+
+ranker = TextRank()
+ranker.span = 3
+print(ranker.textrank(text, topK=5, withWeight=True))
 ```
 
 ### 自定义词典
@@ -118,18 +145,33 @@ python -m jiaba_rapid -p : input.txt
 echo "我来到北京清华大学" | jiaba-rapid
 ```
 
+## 搜索引擎模式的等价剪枝
+
+搜索引擎模式`cut_for_search`与`tokenize(mode="search")`先按精确模式得到主词`w`，再按原顺序输出`w`中命中词典的2元子词和3元子词，最后输出`w`自身。
+
+实现根据词长做等价剪枝：
+
+- 词长不超过2时直接输出`w`，不构建偏移表，也不查询子词词典。此时不存在长度2或3的真子词，原流程的两个子词循环均不会产生结果。
+- 词长等于3时只枚举2元子词，跳过3元子词循环。3元组合就是`w`自身，末尾仍会完整输出，因此不会遗漏。
+- 词长大于3时才枚举2元子词与3元子词。
+
+剪枝只省略必然不命中词典的枚举，不改变词序、词表、边界与重叠词规则，输出与逐项枚举完全一致。测试覆盖短词、长词、中英文混合、数字与标点样本，并对剪枝实现和逐项枚举结果做逐词比较。
+
 ## 兼容范围
 
 - `Tokenizer.cut`、`lcut`、`cut_for_search`、`lcut_for_search`、`tokenize`
 - `Tokenizer.add_word`、`del_word`、`suggest_freq`、`load_userdict`、`set_dictionary`
-- `Tokenizer.initialize`、`check_initialized`、`get_DAG`、`calc`、`get_dict_file`
+- `Tokenizer.initialize`、`check_initialized`、`get_DAG`、`calc`、`get_dict_file`、`gen_pfdict`
 - `Tokenizer.FREQ`、`total`、`initialized`、`user_word_tag_tab`、`dictionary`
 - `posseg.cut`、`lcut`、`POSTokenizer`、`pair`、`word_tag_tab`、`load_word_tag`
-- `finalseg.cut`、`viterbi`、`add_force_split`、`Force_Split_Words`
-- `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`
+- `finalseg.cut`、`viterbi`、`add_force_split`、`Force_Split_Words`、模型参数访问
+- `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`、`IDFLoader`、`KeywordExtractor`、`UndirectWeightedGraph`
+- `analyse`的公开能力为关键词与特征词抽取，不包含独立摘要生成接口
+- `ChineseAnalyzer`为可选能力，安装`whoosh`后可用，未安装时不影响其他模块导入
 - `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`
 - 字节输入按UTF-8优先、GBK回退解码，空串、标点、空白、混合中英文与数字保持jieba行为
 - 初始化、切分、词频修改、词性修改、停用词与自定义IDF行为与原版一致
+- 命令行参数、默认分隔符、词性模式、静默日志模式与标准输入输出行为与原版一致
 
 ## 性能
 
@@ -185,6 +227,20 @@ Rust单元测试与格式检查：
 cargo test
 cargo fmt --check
 ```
+
+当前68项自动化测试全部通过，覆盖范围如下：
+
+| 测试范围 | 覆盖内容 |
+| --- | --- |
+| 基础分词 | 精确模式、全模式、搜索引擎模式、HMM开关、强制拆分、`cut_all`、空串与混合文本 |
+| 分词边界 | `tokenize`字符位置、字节输入UTF-8与GBK解码、生成器惰性求值、短词剪枝等价性 |
+| 词性标注 | `posseg.cut`与`lcut`、`POSTokenizer`、自定义词典、用户词典词性同步、字节输入 |
+| 未登录词识别 | `finalseg.cut`、`viterbi`、模型参数访问、强制拆分、中文与英文数字混合 |
+| 关键词与特征词抽取 | TF-IDF与TextRank固定期望值、`topK`、`withWeight`、`allowPOS`、`withFlag`、`span`、空串与字节输入 |
+| 抽取扩展能力 | 自定义停用词、自定义IDF、自定义分词器回退、全局停用词同步、缺失文件报错 |
+| 词典与模型接口 | `Tokenizer`初始化、`gen_pfdict`、自定义词典、用户词典边界格式、动态增删词、接口导出 |
+| 检索与扩展 | `ChineseAnalyzer`可选依赖、`enable_paddle`无依赖行为、日志级别、并行接口清理 |
+| 命令行与发布 | CLI参数、默认分隔符、词性模式、静默模式、标准输入、版本号输出 |
 
 ---
 

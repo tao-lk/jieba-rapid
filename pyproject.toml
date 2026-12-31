@@ -4,13 +4,13 @@ build-backend = "maturin"
 
 [project]
 name = "jiaba-rapid"
-version = "0.0.3"
-description = "对 jieba 中文分词进行 Rust 底层重构的高性能实现，接口与默认行为保持完全一致。"
+version = "0.0.4"
+description = "对jieba中文文本处理库进行Rust底层重构的高性能实现，接口、调用与默认行为保持完全一致。"
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
 authors = [{ name = "洛卡" }]
-keywords = ["NLP", "Chinese", "segmentation", "tokenization", "jieba", "rust"]
+keywords = ["NLP", "Chinese", "segmentation", "tokenization", "pos-tagging", "keyword-extraction", "jieba", "rust"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

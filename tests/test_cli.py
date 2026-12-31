@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 import os
+import pathlib
 import subprocess
 import sys
 
 import pytest
 
+REPO_ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+
 
 def run_cli(args, tmp_path, stdin_text=None):
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONPATH"] = REPO_ROOT + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.run(
         [sys.executable, "-m", "jiaba_rapid", "-q"] + list(args),
         input=stdin_text,
@@ -74,4 +78,4 @@ def test_cli_custom_dict(tmp_path):
 def test_cli_version(tmp_path):
     result = run_cli(["-V"], tmp_path)
     assert result.returncode == 0
-    assert "0.0.3" in result.stdout
+    assert "0.0.4" in result.stdout

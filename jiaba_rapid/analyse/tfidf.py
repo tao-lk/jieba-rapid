@@ -88,7 +88,7 @@ class TFIDF(KeywordExtractor):
 
     def _extract_fast(self, sentence, withWeight, allowPOS, withFlag):
         use_pos = bool(allowPOS)
-        if isinstance(sentence, bytes):
+        if not isinstance(sentence, str):
             sentence = strdecode(sentence)
         if use_pos:
             self.postokenizer.makesure_userdict_loaded()
