@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "jieba-rapid"
-version = "0.0.4"
+version = "0.0.5"
 description = "对jieba中文文本处理库进行Rust底层重构的高性能实现，接口、调用与默认行为保持完全一致。"
 readme = "README.md"
 requires-python = ">=3.8"

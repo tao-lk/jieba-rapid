@@ -14,7 +14,7 @@
 
 `jieba-rapid`是对jieba中文文本处理库进行Rust底层重构的高性能实现，导入名为`jieba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
 
-项目覆盖jieba的完整公开能力，包括中文分词、全模式与搜索引擎模式、词性标注、未登录词识别、关键词与特征词抽取、自定义词典与用户词典、停用词与自定义IDF、Whoosh分词器集成、并行接口约定和命令行工具，不只是单一的分词库。
+项目覆盖jieba的完整公开能力，包括中文分词、全模式与搜索引擎模式、词性标注、未登录词识别、关键词与特征词抽取、自定义词典与用户词典、停用词与自定义IDF、Whoosh分词器集成、并行接口约定、Rust多线程并发批量接口和命令行工具，不只是单一的分词库。
 
 默认路径的核心分词、前缀词典、DAG与动态规划、未登录词识别、词性标注、TF-IDF与TextRank关键词抽取全部由Rust实现，Python层保留与jieba一致的接口外壳。自定义分词器时保留与jieba兼容的回退实现。项目运行时不依赖第三方Python库，使用PyO3 abi3构建，从Python3.8起兼容后续所有新版解释器。
 
@@ -27,6 +27,7 @@
 - [特性](#特性)
 - [安装](#安装)
 - [快速开始](#快速开始)
+- [批量并发调用](#批量并发调用)
 - [搜索引擎模式的等价剪枝](#搜索引擎模式的等价剪枝)
 - [兼容范围](#兼容范围)
 - [性能](#性能)
@@ -43,6 +44,7 @@
 | 特征词抽取 | TF-IDF与TextRank双算法，支持自定义停用词、自定义IDF路径、词性过滤、权重输出与词性标记输出 |
 | 词典能力 | 自定义词典、用户词典、词频调整、动态增删词、强制拆分、词性加载 |
 | 模型与并行 | `Tokenizer`、`POSTokenizer`、`TFIDF`、`TextRank`、`enable_parallel`、`disable_parallel` |
+| 批量并发 | `cut_parallel`、`lcut_parallel`、传入分词模型、线程数`auto`与正整数、Rust原生进度条 |
 | 输入输出 | `tokenize`字符位置输出、字节输入解码、生成器惰性求值、空串与混合文本处理 |
 | 检索集成 | 提供`ChineseAnalyzer`，安装`whoosh`后可直接用于检索分词 |
 | 内置资产 | 词频表、未登录词识别参数、词性表与IDF表以紧凑二进制资产随包分发 |
@@ -145,6 +147,25 @@ python -m jieba_rapid -p : input.txt
 echo "我来到北京清华大学" | jieba-rapid
 ```
 
+## 批量并发调用
+
+`cut_parallel`使用Rust工作线程并行处理多篇文本，返回顺序与输入一致，结果等价于对每篇文本调用`model.lcut`。
+
+```python
+import jieba_rapid as jieba
+
+docs = ["我来到北京清华大学", "他来到了网易杭研大厦"]
+print(jieba.cut_parallel(docs, threads="auto"))
+print(jieba.lcut_parallel(docs, threads=4, HMM=False, progress=False))
+```
+
+- `sentences`支持任意可迭代对象，元素为`str`或`bytes`，也支持直接传入单条文本。
+- `model`可传入`Tokenizer`实例、自定义词典路径或`None`，`None`使用默认分词器。
+- `threads`支持`"auto"`或正整数，`"auto"`按可用处理器核心数选择线程数。
+- `progress`默认为`True`，在`stderr`显示Rust原生进度条；传入`False`关闭。进度条不依赖`tqdm`。
+- `cut_all`、`HMM`、`use_paddle`与单条分词接口保持一致；自定义覆盖`cut`或`lcut`的分词器走线程池兼容路径。
+- 进度条、任务分发与结果收集由Rust侧完成，刷新节流为50ms，避免逐条回调Python带来的开销。在3,004,000字符、1,502篇文档的批量语料上实测，自动线程数耗时54.8ms，相对顺序调用105.8ms提升1.93倍，开启进度条耗时55.1ms，额外开销0.3ms。
+
 ## 搜索引擎模式的等价剪枝
 
 搜索引擎模式`cut_for_search`与`tokenize(mode="search")`先按精确模式得到主词`w`，再按原顺序输出`w`中命中词典的2元子词和3元子词，最后输出`w`自身。
@@ -168,6 +189,7 @@ echo "我来到北京清华大学" | jieba-rapid
 - `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`、`IDFLoader`、`KeywordExtractor`、`UndirectWeightedGraph`
 - `ChineseAnalyzer`为可选能力，安装`whoosh`后可用，未安装时不影响其他模块导入
 - `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`
+- 扩展接口`cut_parallel`与`lcut_parallel`提供Rust多线程批量分词，不改变jieba既有接口的调用与默认行为
 - 字节输入按UTF-8优先、GBK回退解码，空串、标点、空白、混合中英文与数字保持jieba行为
 - 初始化、切分、词频修改、词性修改、停用词与自定义IDF行为与原版一致
 - 命令行参数、默认分隔符、词性模式、静默日志模式与标准输入输出行为与原版一致
@@ -227,7 +249,7 @@ cargo test
 cargo fmt --check
 ```
 
-当前68项自动化测试全部通过，覆盖范围如下：
+当前75项自动化测试全部通过，覆盖范围如下：
 
 | 测试范围 | 覆盖内容 |
 | --- | --- |
@@ -239,6 +261,7 @@ cargo fmt --check
 | 抽取扩展能力 | 自定义停用词、自定义IDF、自定义分词器回退、全局停用词同步、缺失文件报错 |
 | 词典与模型接口 | `Tokenizer`初始化、`gen_pfdict`、自定义词典、用户词典边界格式、动态增删词、接口导出 |
 | 检索与扩展 | `ChineseAnalyzer`可选依赖、`enable_paddle`无依赖行为、日志级别、并行接口清理 |
+| 批量并发 | `cut_parallel`与`lcut_parallel`、分词模型传入、线程数`auto`与整数校验、字节与生成器输入、顺序一致性、用户词典与强制拆分、原生进度条开关与`stderr`输出 |
 | 命令行与发布 | CLI参数、默认分隔符、词性模式、静默模式、标准输入、版本号输出 |
 
 ---

@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "jieba-rapid"
-version = "0.0.4"
+version = "0.0.5"
 dependencies = [
  "pyo3",
  "rustc-hash",

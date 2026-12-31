@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import absolute_import, unicode_literals
 
-__version__ = '0.0.4'
+__version__ = '0.0.5'
 __license__ = 'MIT'
 
 import io
@@ -557,3 +557,96 @@ def disable_parallel():
         pool = None
     cut = dt.cut
     cut_for_search = dt.cut_for_search
+
+
+def cut_parallel(
+    sentences,
+    model=None,
+    threads="auto",
+    cut_all=False,
+    HMM=True,
+    use_paddle=False,
+    progress=True,
+):
+    """
+    Segment an iterable of sentences concurrently.
+
+    Parameter:
+        - sentences: an iterable of str or bytes, or one str or bytes sentence.
+        - model: a Tokenizer instance, a dictionary path, or None for the default tokenizer.
+        - threads: "auto" or a positive integer.
+        - progress: show the native Rust progress bar on stderr.
+    """
+    if threads is None:
+        threads = "auto"
+    if isinstance(threads, string_types):
+        if threads.strip().lower() != "auto":
+            raise ValueError("threads must be 'auto' or a positive integer")
+        worker_count = 0
+    elif isinstance(threads, bool) or not isinstance(threads, int):
+        raise TypeError("threads must be 'auto' or a positive integer")
+    elif threads < 1:
+        raise ValueError("threads must be a positive integer")
+    else:
+        worker_count = threads
+
+    if model is None:
+        tokenizer = dt
+    elif isinstance(model, Tokenizer):
+        tokenizer = model
+    elif isinstance(model, (string_types, bytes, os.PathLike)):
+        tokenizer = Tokenizer(os.fspath(model))
+    elif hasattr(model, "lcut"):
+        tokenizer = model
+    else:
+        raise TypeError(
+            "model must be a Tokenizer instance, a dictionary path, or an object with lcut"
+        )
+
+    if isinstance(sentences, (text_type, bytes)):
+        raw_items = [sentences]
+    else:
+        raw_items = sentences
+    items = [strdecode(sentence) for sentence in raw_items]
+    if not items:
+        return []
+
+    paddle_enabled = use_paddle and check_paddle_install['is_paddle_installed']
+    if (
+        isinstance(tokenizer, Tokenizer)
+        and type(tokenizer).cut is Tokenizer.cut
+        and type(tokenizer).lcut is Tokenizer.lcut
+        and 'cut' not in tokenizer.__dict__
+        and 'lcut' not in tokenizer.__dict__
+        and not paddle_enabled
+    ):
+        if any(re_han_default.search(sentence) for sentence in items):
+            tokenizer.check_initialized()
+        force = list(finalseg.Force_Split_Words) if finalseg.Force_Split_Words else None
+        return tokenizer._core.cut_batch(
+            items,
+            cut_all,
+            HMM,
+            force,
+            worker_count,
+            bool(progress),
+        )
+
+    if worker_count == 0:
+        worker_count = os.cpu_count() or 1
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _cut_one(sentence):
+        return tokenizer.lcut(
+            sentence,
+            cut_all=cut_all,
+            HMM=HMM,
+            use_paddle=use_paddle,
+        )
+
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        return list(executor.map(_cut_one, items))
+
+
+lcut_parallel = cut_parallel
+

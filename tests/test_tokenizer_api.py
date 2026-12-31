@@ -180,7 +180,7 @@ def test_initialize_and_set_dictionary(mini_dict):
 
 
 def test_repr_and_module_aliases():
-    assert jieba.__version__ == "0.0.4"
+    assert jieba.__version__ == "0.0.5"
     assert jieba.__license__ == "MIT"
     assert callable(jieba.cut)
     assert callable(jieba.lcut)

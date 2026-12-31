@@ -446,7 +446,7 @@ fn block_offsets(block: &str) -> (Vec<char>, Vec<usize>) {
     (chars, offs)
 }
 
-struct CutScratch {
+pub struct CutScratch {
     chars: Vec<char>,
     offs: Vec<usize>,
     next: Vec<usize>,
@@ -457,7 +457,7 @@ struct CutScratch {
 }
 
 impl CutScratch {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             chars: Vec::new(),
             offs: Vec::new(),
@@ -670,18 +670,30 @@ impl Trie {
         force: &FxHashSet<String>,
         out: &mut Vec<TokenRange>,
     ) {
-        let sp = sentence.as_ptr() as usize;
         let mut sc = CutScratch::new();
+        self.cut_ranges_with_scratch(sentence, cut_all, hmm, force, out, &mut sc);
+    }
+
+    pub fn cut_ranges_with_scratch(
+        &self,
+        sentence: &str,
+        cut_all: bool,
+        hmm: bool,
+        force: &FxHashSet<String>,
+        out: &mut Vec<TokenRange>,
+        sc: &mut CutScratch,
+    ) {
+        let sp = sentence.as_ptr() as usize;
         for blk in split_han_blocks(sentence, is_han_top) {
             let base = blk.as_ptr() as usize - sp;
             let first = blk.chars().next().unwrap();
             if is_han_top(first) {
                 if cut_all {
-                    self.cut_all_block_ranges(blk, base, out, &mut sc);
+                    self.cut_all_block_ranges(blk, base, out, sc);
                 } else if hmm {
-                    self.cut_accurate_block_ranges(sentence, blk, base, force, out, &mut sc);
+                    self.cut_accurate_block_ranges(sentence, blk, base, force, out, sc);
                 } else {
-                    self.cut_no_hmm_block_ranges(blk, base, out, &mut sc);
+                    self.cut_no_hmm_block_ranges(blk, base, out, sc);
                 }
             } else {
                 let bytes = blk.as_bytes();
