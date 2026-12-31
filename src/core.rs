@@ -117,7 +117,12 @@ fn run_progress(state: Arc<ProgressState>) {
     }
 }
 
-fn resolve_worker_count(requested: usize, tasks: usize, workload_bytes: usize) -> usize {
+fn resolve_worker_count(
+    requested: usize,
+    tasks: usize,
+    workload_bytes: usize,
+    single_text: bool,
+) -> usize {
     let tasks = tasks.max(1);
     if tasks == 1 {
         return 1;
@@ -127,21 +132,20 @@ fn resolve_worker_count(requested: usize, tasks: usize, workload_bytes: usize) -
             .map(|n| n.get())
             .unwrap_or(1)
             .max(1);
-        if workload_bytes < 20_480 {
-            1
-        } else if workload_bytes < 32_768 {
-            if tasks >= 3 && tasks < cores {
-                tasks
-            } else {
+        if single_text {
+            // 单文本切分需要拆分文本块并合并结果，固定开销高于批量文档调度。
+            if workload_bytes < 393_216 {
                 1
-            }
-        } else if workload_bytes < 131_072 {
-            if tasks < cores {
-                tasks
-            } else {
+            } else if workload_bytes < 1_572_864 {
                 cores.min(4)
+            } else {
+                cores.min(8)
             }
-        } else if workload_bytes >= 1_000_000 && tasks >= cores.saturating_mul(2) {
+        } else if workload_bytes < 32_768 {
+            1
+        } else if workload_bytes < 1_000_000 {
+            cores.min(4)
+        } else if tasks >= cores.saturating_mul(2) {
             cores.saturating_mul(2).min(64)
         } else {
             cores
@@ -166,7 +170,7 @@ fn parallel_cut_ranges(
         return Ok(Vec::new());
     }
     let workload_bytes: usize = sentences.iter().map(|sentence| sentence.len()).sum();
-    let worker_count = resolve_worker_count(threads, total, workload_bytes);
+    let worker_count = resolve_worker_count(threads, total, workload_bytes, false);
     if worker_count <= 1 && !progress {
         let trie = inner
             .trie
@@ -282,7 +286,7 @@ fn parallel_single_ranges(
     if blocks.is_empty() {
         return Ok(Vec::new());
     }
-    let worker_count = resolve_worker_count(threads, blocks.len(), sentence.len());
+    let worker_count = resolve_worker_count(threads, blocks.len(), sentence.len(), true);
     if worker_count <= 1 {
         let trie = inner
             .trie
@@ -711,5 +715,38 @@ impl IdfStore {
             .iter()
             .map(|(k, v)| (k.clone(), *v))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_worker_count;
+
+    fn logical_cores() -> usize {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .max(1)
+    }
+
+    #[test]
+    fn auto_single_text_uses_measured_workload_thresholds() {
+        let cores = logical_cores();
+        assert_eq!(resolve_worker_count(0, 1000, 393_215, true), 1);
+        assert_eq!(resolve_worker_count(0, 1000, 393_216, true), cores.min(4));
+        assert_eq!(resolve_worker_count(0, 1000, 1_572_863, true), cores.min(4));
+        assert_eq!(resolve_worker_count(0, 1000, 1_572_864, true), cores.min(8));
+    }
+
+    #[test]
+    fn auto_batch_respects_small_workload_and_explicit_threads() {
+        let cores = logical_cores();
+        assert_eq!(resolve_worker_count(0, 100, 32_767, false), 1);
+        assert_eq!(
+            resolve_worker_count(0, 100, 32_768, false),
+            cores.min(4).min(100)
+        );
+        assert_eq!(resolve_worker_count(3, 100, 1, false), 3);
+        assert_eq!(resolve_worker_count(0, 1, 10_000_000, true), 1);
     }
 }
