@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "jiaba-rapid"
-version = "0.0.1"
+version = "0.0.2"
 description = "对 jieba 中文分词进行 Rust 底层重构的高性能实现，接口与默认行为保持完全一致。"
 readme = "README.md"
 requires-python = ">=3.8"

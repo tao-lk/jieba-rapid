@@ -1,6 +1,6 @@
 [package]
 name = "jiaba-rapid"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 description = "High performance Chinese word segmentation with a Rust core"
 license = "MIT"
