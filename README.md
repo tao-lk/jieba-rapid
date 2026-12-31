@@ -1,23 +1,46 @@
-# jiaba-rapid
+<p align="center">
+  <img src="docs/logo.png" alt="jiaba-rapid" width="720">
+</p>
 
-jiaba-rapid 是对 jieba 中文分词库进行 Rust 底层重构的高性能实现，导入名为 `jiaba_rapid`，接口、调用方式、默认行为与 jieba 0.42.1 保持完全一致。
+<h1 align="center">jiaba-rapid</h1>
 
-核心分词、前缀词典、DAG 与动态规划、未登录词识别、词性标注、关键词提取全部由 Rust 实现，Python 层只保留与 jieba 一致的接口外壳。项目不依赖运行时第三方 Python 包，使用 PyO3 abi3 构建，从 Python 3.8 起支持后续所有新版解释器。
+<p align="center">对jieba中文分词库进行Rust底层重构的高性能实现</p>
 
-作者：洛卡
+<p align="center">
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22c55e" alt="License"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-PyO3%20abi3-f97316?logo=rust&logoColor=white" alt="Rust"></a>
+</p>
 
-许可证：MIT
+`jiaba-rapid`是对jieba中文分词库进行Rust底层重构的高性能实现，导入名为`jiaba_rapid`，接口、调用方式、默认行为与jieba 0.42.1保持完全一致。
+
+核心分词、前缀词典、DAG与动态规划、未登录词识别、词性标注、关键词提取全部由Rust实现，Python层只保留与jieba一致的接口外壳。项目不依赖运行时第三方Python包，使用PyO3 abi3构建，从Python3.8起支持后续所有新版解释器。
+
+- 作者：洛卡
+- 许可证：MIT
+- 项目主页：<https://github.com/tao-lk/jiaba-rapid>
+
+## 目录
+
+- [特性](#特性)
+- [安装](#安装)
+- [快速开始](#快速开始)
+- [兼容范围](#兼容范围)
+- [性能](#性能)
+- [开发与测试](#开发与测试)
 
 ## 特性
 
-- 与 `jieba` 对齐的完整模块布局：`jiaba_rapid`、`posseg`、`finalseg`、`analyse`
-- 支持精确模式、全模式、搜索引擎模式、HMM 开关、强制拆分词、并行接口约定
-- 支持 `Tokenizer`、`POSTokenizer`、`TFIDF`、`TextRank` 以及全部模块级快捷函数
-- 支持自定义词典、用户词典、词频调整、词性标注、停用词、自定义 IDF
-- 支持 `tokenize` 字符位置输出、字节输入解码、生成器惰性求值
-- 内置词频表、HMM 参数、词性表与 IDF 表以紧凑二进制资产随包分发
-- 命令行工具 `jiaba-rapid` 与 `python -m jiaba_rapid` 保持 jieba 命令行参数约定
-- abi3 轮子，一次构建可运行于 Python 3.8 及以上版本
+| 层面 | 能力 |
+| --- | --- |
+| 模块布局 | `jiaba_rapid`、`posseg`、`finalseg`、`analyse`与jieba对齐 |
+| 分词模式 | 精确模式、全模式、搜索引擎模式、HMM开关、强制拆分词、并行接口约定 |
+| 模型接口 | `Tokenizer`、`POSTokenizer`、`TFIDF`、`TextRank` 以及全部模块级快捷函数 |
+| 词典能力 | 自定义词典、用户词典、词频调整、词性标注、停用词、自定义IDF |
+| 输入输出 | `tokenize` 字符位置输出、字节输入解码、生成器惰性求值 |
+| 内置资产 | 词频表、HMM参数、词性表与IDF表以紧凑二进制资产随包分发 |
+| 命令行 | `jiaba-rapid`与`python -m jiaba_rapid`保持jieba命令行参数约定 |
+| 构建分发 | abi3轮子，一次构建可运行于Python3.8及以上版本 |
 
 ## 安装
 
@@ -25,7 +48,7 @@ jiaba-rapid 是对 jieba 中文分词库进行 Rust 底层重构的高性能实�
 pip install jiaba-rapid
 ```
 
-也可从源码构建，需要 Rust 工具链：
+也可以从源码构建，需要Rust工具链：
 
 ```bash
 pip install maturin
@@ -34,6 +57,8 @@ pip install dist/jiaba_rapid-*.whl
 ```
 
 ## 快速开始
+
+### 基础分词
 
 ```python
 import jiaba_rapid as jieba
@@ -54,7 +79,7 @@ jieba.add_word("量子计算平台", 100, "nz")
 print(jieba.lcut("量子计算平台很强大"))
 ```
 
-词性标注：
+### 词性标注
 
 ```python
 import jiaba_rapid.posseg as pseg
@@ -63,7 +88,7 @@ for word, flag in pseg.cut("我来到北京清华大学"):
     print(word, flag)
 ```
 
-关键词提取：
+### 关键词提取
 
 ```python
 import jiaba_rapid.analyse as analyse
@@ -73,7 +98,7 @@ print(analyse.extract_tags(text, topK=5, withWeight=True))
 print(analyse.textrank(text, topK=5, withWeight=True))
 ```
 
-自定义分词器与词典：
+### 自定义词典
 
 ```python
 import io
@@ -84,7 +109,7 @@ tokenizer.load_userdict(io.BytesIO("量子计算 50 n\n".encode("utf-8")))
 print(tokenizer.lcut("量子计算", HMM=False))
 ```
 
-命令行：
+### 命令行
 
 ```bash
 jiaba-rapid input.txt
@@ -103,20 +128,20 @@ echo "我来到北京清华大学" | jiaba-rapid
 - `finalseg.cut`、`viterbi`、`add_force_split`、`Force_Split_Words`
 - `analyse.extract_tags`、`textrank`、`set_idf_path`、`set_stop_words`、`TFIDF`、`TextRank`
 - `enable_parallel`、`disable_parallel`、`enable_paddle` 与 `setLogLevel`
-- 字节输入按 UTF-8 优先、GBK 回退解码，空串、标点、空白、混合中英文与数字保持 jieba 行为
-- 初始化、切分、词频修改、词性修改、停用词与自定义 IDF 行为与原版一致
+- 字节输入按UTF-8优先、GBK回退解码，空串、标点、空白、混合中英文与数字保持jieba行为
+- 初始化、切分、词频修改、词性修改、停用词与自定义IDF行为与原版一致
 
 ## 性能
 
-以下数据来自 Windows x64 本机实测，Python 3.12，语料约 30 万字符，每个库预热后取 3 次运行最小值，结果包含 Python 列表物化开销：
+以下数据来自Windows x64实测，Python3.12，语料约30万字符，每个库预热后取3次运行最小值，结果包含Python列表物化开销。
 
-| 模式 | jiaba-rapid | 原版 jieba 0.42.1 | 加速比 |
-| --- | --- | --- | --- |
-| 精确模式，开启 HMM | 19.9 ms | 871.6 ms | 43.9 倍 |
-| 精确模式，关闭 HMM | 17.2 ms | 427.6 ms | 24.8 倍 |
-| 全模式 | 19.5 ms | 255.2 ms | 13.1 倍 |
-| 搜索引擎模式 | 23.7 ms | 912.4 ms | 38.5 倍 |
-| 搜索引擎模式，关闭 HMM | 20.1 ms | 463.4 ms | 23.1 倍 |
+| 模式 | jiaba-rapid | 原版jieba 0.42.1 | 加速比 |
+| --- | ---: | ---: | ---: |
+| 精确模式，开启HMM | 19.9ms | 871.6ms | 43.9倍 |
+| 精确模式，关闭HMM | 17.2ms | 427.6ms | 24.8倍 |
+| 全模式 | 19.5ms | 255.2ms | 13.1倍 |
+| 搜索引擎模式 | 23.7ms | 912.4ms | 38.5倍 |
+| 搜索引擎模式，关闭HMM | 20.1ms | 463.4ms | 23.1倍 |
 
 实际耗时与加速比会随硬件、语料长度和输出词数变化。
 
@@ -127,13 +152,13 @@ maturin develop --release
 pytest -q
 ```
 
-Rust 单元测试与格式检查：
+Rust单元测试与格式检查：
 
 ```bash
 cargo test
 cargo fmt --check
 ```
 
-## 版本规则
+---
 
-初始版本为 0.0.1，后续每次迭代只递增 0.0.1。
+<p align="center">jiaba-rapid · 洛卡 · MIT License</p>
