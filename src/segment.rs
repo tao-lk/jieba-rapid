@@ -1088,6 +1088,9 @@ impl Trie {
         force: &FxHashSet<String>,
         out: &mut Vec<TokenRange>,
     ) {
+        if !sentence.is_empty() {
+            out.reserve(sentence.len() / 3 + 16);
+        }
         CUT_SCRATCH.with(|cell| {
             let mut sc = cell.borrow_mut();
             let mut words = std::mem::take(&mut sc.search_words);
